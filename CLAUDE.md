@@ -43,6 +43,8 @@ For code signing, copy `Local.xcconfig.example` to `Local.xcconfig`. Then set yo
 
 ## Rules
 
+`AGENTS.md` has the general conventions: commits, branches, merges, pull requests, writing style, and dependencies. The rules below are only for this project.
+
 ### Code
 
 - Put shared logic in `MacRemoteKit`. Write tests for it. Keep the app targets thin.
@@ -54,41 +56,6 @@ For code signing, copy `Local.xcconfig.example` to `Local.xcconfig`. Then set yo
 
 - XcodeGen generates `MacRemote.xcodeproj`. Do not commit it. Do not edit it.
 - To change targets or build settings, edit `project.yml`. Then run `just generate`.
-
-### Dependencies
-
-- Use `brew bundle add <name>` to add a Homebrew dependency. Use `brew bundle remove <name>` to remove one.
-- Do not edit `Brewfile` manually.
-
-### Commits
-
-- Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<optional scope>): <description>`.
-- Keep the body empty. If a body is necessary, write one or two short sentences.
-
-### Branches
-
-- Use [Conventional Branch](https://conventional-branch.github.io/) names: `feature/`, `bugfix/`, `hotfix/`, `release/`, `chore/`.
-- Use lowercase letters, numbers, and hyphens. Release branches can also use dots.
-- Examples: `feature/laser-overlay`, `release/v1.2.0`.
-- Do not commit directly to `main`.
-
-### Merges
-
-- Always use a squash merge to merge a branch into `main`.
-- To merge locally, use `git merge --squash`. Then commit with a Conventional Commits message.
-- To merge a PR, use the squash merge on GitHub. The repository settings permit only squash merges.
-
-### Pull requests
-
-- Keep the PR title in Conventional Commits format.
-- Keep the PR body short and simple. Say what changes and why. Do not repeat technical details that the diff already shows.
-
-### Writing style
-
-- Write all documentation, commit messages, and PRs in [ASD-STE100](https://www.asd-ste100.org/) Simplified Technical English.
-- Use short sentences: 20 words maximum for instructions, 25 words maximum for descriptions.
-- Use the active voice. Write one instruction in each sentence.
-- Use one word for one meaning. Do not use synonyms for the same thing.
 
 ### Documentation
 
