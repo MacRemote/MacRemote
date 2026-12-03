@@ -1,0 +1,60 @@
+name: MacRemote
+
+options:
+  bundleIdPrefix: me.shengtuo
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+configFiles:
+  Debug: Configs/Base.xcconfig
+  Release: Configs/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  MacRemoteKit:
+    path: Packages/MacRemoteKit
+
+targets:
+  MacRemote-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - Apps/iOS
+    settings:
+      base:
+        PRODUCT_NAME: MacRemote
+        PRODUCT_BUNDLE_IDENTIFIER: me.shengtuo.macremote
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: MacRemote
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+    dependencies:
+      - package: MacRemoteKit
+
+  MacRemote-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - Apps/macOS
+    settings:
+      base:
+        PRODUCT_NAME: MacRemote
+        PRODUCT_BUNDLE_IDENTIFIER: me.shengtuo.macremote.mac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+    dependencies:
+      - package: MacRemoteKit

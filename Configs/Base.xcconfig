@@ -1,0 +1,5 @@
+// Shared build settings for all targets.
+// Local settings (for example, your signing team) go in Local.xcconfig.
+// Git ignores Local.xcconfig. Copy Local.xcconfig.example to start.
+
+#include? "../Local.xcconfig"
