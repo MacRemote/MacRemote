@@ -1,13 +1,14 @@
-import MacRemoteKit
 import SwiftUI
 
 struct ContentView: View {
+    @State private var browser = MacBrowser()
+    @State private var client = RemoteClient()
+
     var body: some View {
-        VStack(spacing: 8) {
-            Text("MacRemote")
-                .font(.largeTitle.bold())
-            Text("Protocol v\(MacRemoteKit.protocolVersion)")
-                .foregroundStyle(.secondary)
+        if client.status == .connected {
+            PrototypeControlView(client: client)
+        } else {
+            ConnectView(browser: browser, client: client)
         }
     }
 }

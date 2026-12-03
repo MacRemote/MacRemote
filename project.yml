@@ -29,6 +29,13 @@ targets:
     platform: iOS
     sources:
       - Apps/iOS
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSBonjourServices:
+          - _macremote._tcp
     settings:
       base:
         PRODUCT_NAME: MacRemote
@@ -40,6 +47,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: MacRemote uses the local network to find and control your Mac.
     dependencies:
       - package: MacRemoteKit
 
@@ -48,6 +56,13 @@ targets:
     platform: macOS
     sources:
       - Apps/macOS
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSBonjourServices:
+          - _macremote._tcp
     settings:
       base:
         PRODUCT_NAME: MacRemote
@@ -56,5 +71,6 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: MacRemote uses the local network to connect to your iPhone.
     dependencies:
       - package: MacRemoteKit

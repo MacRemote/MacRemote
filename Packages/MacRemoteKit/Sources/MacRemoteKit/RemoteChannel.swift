@@ -1,0 +1,147 @@
+import Foundation
+import Network
+
+/// Sends and receives ``RemoteMessage`` values on one network connection.
+///
+/// All connection work runs on one private serial queue. That queue protects the mutable state,
+/// so the class is safe to use from any thread.
+public final class RemoteChannel: @unchecked Sendable {
+    /// The state of the channel.
+    public enum State: Equatable, Sendable {
+        case connecting
+        case ready
+        case failed(String)
+        case cancelled
+    }
+
+    /// How often the channel sends a heartbeat, and how long it waits for any data before it fails.
+    public struct Heartbeat: Sendable {
+        public var interval: Duration
+        public var timeout: Duration
+
+        public init(interval: Duration, timeout: Duration) {
+            self.interval = interval
+            self.timeout = timeout
+        }
+
+        public static let standard = Heartbeat(interval: .milliseconds(500), timeout: .seconds(3))
+    }
+
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "MacRemote.RemoteChannel")
+    // Accessed only on `queue`.
+    private var decoder = MessageDecoder()
+    private var hasFailed = false
+    private var isReady = false
+    private var lastReceived = DispatchTime.now()
+    private var heartbeatTimer: DispatchSourceTimer?
+
+    public init(connection: NWConnection) {
+        self.connection = connection
+    }
+
+    /// Starts the connection. The handlers run on the channel's private queue.
+    public func start(
+        heartbeat: Heartbeat? = .standard,
+        onState: @escaping @Sendable (State) -> Void,
+        onMessage: @escaping @Sendable (RemoteMessage) -> Void
+    ) {
+        connection.stateUpdateHandler = { [self] state in
+            switch state {
+            case .setup, .preparing:
+                onState(.connecting)
+            case .waiting(let error):
+                // After the session was ready, a wait means the link is gone. Stale input must not arrive later.
+                if isReady {
+                    fail("The connection was lost: \(error.localizedDescription)", onState: onState)
+                } else {
+                    onState(.connecting)
+                }
+            case .ready:
+                isReady = true
+                lastReceived = .now()
+                startHeartbeat(heartbeat, onState: onState)
+                onState(.ready)
+            case .failed(let error):
+                fail(error.localizedDescription, onState: onState)
+            case .cancelled:
+                stopHeartbeat()
+                if !hasFailed { onState(.cancelled) }
+            @unknown default:
+                break
+            }
+        }
+        receive(onState: onState, onMessage: onMessage)
+        connection.start(queue: queue)
+    }
+
+    /// Sends one message. Messages sent before the connection is ready wait in the queue.
+    public func send(_ message: RemoteMessage) {
+        guard let frame = try? MessageFraming.encode(message) else { return }
+        connection.send(content: frame, completion: .idempotent)
+    }
+
+    /// Closes the connection.
+    public func cancel() {
+        connection.cancel()
+    }
+
+    private func receive(
+        onState: @escaping @Sendable (State) -> Void,
+        onMessage: @escaping @Sendable (RemoteMessage) -> Void
+    ) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [self] data, _, isComplete, error in
+            if let data, !data.isEmpty {
+                lastReceived = .now()
+                do {
+                    for message in try decoder.append(data) where message != .ping {
+                        onMessage(message)
+                    }
+                } catch {
+                    fail("The peer sent data that is not valid.", onState: onState)
+                    return
+                }
+            }
+            if isComplete {
+                connection.cancel()
+            } else if error == nil {
+                receive(onState: onState, onMessage: onMessage)
+            }
+        }
+    }
+
+    private func startHeartbeat(_ heartbeat: Heartbeat?, onState: @escaping @Sendable (State) -> Void) {
+        guard let heartbeat, heartbeatTimer == nil else { return }
+        let interval = Self.dispatchInterval(heartbeat.interval)
+        let timeout = Self.dispatchInterval(heartbeat.timeout)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [self] in
+            if DispatchTime.now() > lastReceived + timeout {
+                fail("The other device stopped responding.", onState: onState)
+            } else {
+                send(.ping)
+            }
+        }
+        timer.resume()
+        heartbeatTimer = timer
+    }
+
+    private func stopHeartbeat() {
+        heartbeatTimer?.cancel()
+        heartbeatTimer = nil
+    }
+
+    private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
+    }
+
+    private func fail(_ reason: String, onState: @Sendable (State) -> Void) {
+        guard !hasFailed else { return }
+        hasFailed = true
+        stopHeartbeat()
+        onState(.failed(reason))
+        connection.forceCancel()
+    }
+}
