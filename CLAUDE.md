@@ -95,3 +95,5 @@ For code signing, copy `Local.xcconfig.example` to `Local.xcconfig`. Then set yo
 - `docs/` is public. Put architecture and user guides there.
 - `docs/superpowers/` is local only. Do not commit it.
 - Git does not copy `.git/info/exclude` to a new clone. On a new clone, add `docs/superpowers/` to `.git/info/exclude`.
+
+@AGENTS.md
