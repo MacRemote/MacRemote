@@ -50,6 +50,7 @@ Do each test. Write the result in the results table.
 8. Connect the iPhone and the Mac to different Wi-Fi networks, or disconnect the Mac from Wi-Fi with Wi-Fi still on. The iPhone finds the Mac and connects (peer-to-peer).
 9. In System Settings, remove Accessibility access from MacRemote. Tap **Click** and **Next**. Nothing happens on the Mac. The Mac app does not stop.
 10. Change the sensitivity. The pointer speed changes.
+11. Share the screen in Zoom, Teams, or Meet. Click the meeting window, so the slides app is not in front. Tap **Next**. Write down what happens. The prototype sends the key to the app in front, so the slides possibly do not change. The result tells us how the MVP must send slide keys.
 
 ## Known limitations
 
@@ -71,3 +72,4 @@ Do each test. Write the result in the results table.
 | | | | 8 | | |
 | | | | 9 | | |
 | | | | 10 | | |
+| | | | 11 | | |
