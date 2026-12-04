@@ -26,12 +26,21 @@ final class OverlayPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
 
+        // A layer-hosting view (the layer is set before wantsLayer), with a flipped container for the drawing, so
+        // that AppKit cannot reset the flip. The drawing uses the top-left origin of global display coordinates.
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        view.wantsLayer = true
         let root = CALayer()
-        root.isGeometryFlipped = true
         view.layer = root
+        view.wantsLayer = true
         contentView = view
+        let container = CALayer()
+        container.frame = view.bounds
+        container.isGeometryFlipped = true
+        root.addSublayer(container)
+        let scale = screen.backingScaleFactor
+        for layer in [root, container, spotlightLayer, ringLayer, laserLayer] {
+            layer.contentsScale = scale
+        }
 
         spotlightLayer.fillRule = .evenOdd
         ringLayer.fillColor = nil
@@ -41,7 +50,7 @@ final class OverlayPanel: NSPanel {
         laserLayer.shadowOpacity = 0.8
         for layer in [spotlightLayer, ringLayer, laserLayer] {
             layer.opacity = 0
-            root.addSublayer(layer)
+            container.addSublayer(layer)
         }
         setFrame(screen.frame, display: false)
     }

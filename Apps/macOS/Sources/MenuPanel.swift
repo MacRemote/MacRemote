@@ -7,8 +7,7 @@ import SwiftUI
 struct MenuPanel: View {
     let server: RemoteServer
     @State private var isAccessGranted = AccessibilityAccess.isGranted
-    @State private var opensAtLogin = LoginItem.isEnabled
-    @State private var loginError: String?
+    @State private var panelWindow = WindowReference()
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
     @AppStorage(OverlayLookSettings.laserColorKey) private var laserColor = OverlayLookSettings.LaserColor.red
     @AppStorage(OverlayLookSettings.dimLevelKey) private var dimLevel = OverlayLookSettings.defaultDimLevel
@@ -43,11 +42,16 @@ struct MenuPanel: View {
         .padding(16)
         .frame(width: 320)
         .background(Color.mr.background)
+        .background(WindowReader(reference: panelWindow))
         .task {
-            // Accessibility access and the screens change outside the app, so read them again while the panel is open.
+            // Accessibility access and the screens change outside the app, so read them again while the panel shows.
+            // The menu bar keeps this view alive after the panel closes, so the loop checks that the panel is
+            // visible.
             while !Task.isCancelled {
-                isAccessGranted = AccessibilityAccess.isGranted
-                tracker.refresh()
+                if panelWindow.isVisible {
+                    isAccessGranted = AccessibilityAccess.isGranted
+                    tracker.refresh()
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -157,14 +161,7 @@ struct MenuPanel: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
-            Toggle("Open at Login", isOn: $opensAtLogin)
-                .onChange(of: opensAtLogin) { _, enabled in
-                    loginError = LoginItem.set(enabled)
-                    opensAtLogin = LoginItem.isEnabled
-                }
-            if let loginError {
-                Text(loginError).font(.mrSmall).foregroundStyle(Color.mr.danger)
-            }
+            LoginItemToggle(title: "Open at Login")
         }
     }
 
@@ -189,7 +186,7 @@ struct MenuPanel: View {
         let level = server.presenterState.sizeLevel(tool)
         let isPreset = OverlayGeometry.presets.contains { $0.level == level }
         return Picker(
-            "\(tool) size",
+            "\(tool.rawValue) size",
             selection: Binding(get: { level }, set: { server.setSizeLevel(tool, to: $0) })
         ) {
             ForEach(OverlayGeometry.presets, id: \.level) { preset in

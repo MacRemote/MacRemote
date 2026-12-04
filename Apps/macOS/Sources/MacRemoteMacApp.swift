@@ -61,12 +61,15 @@ private struct MenuBarLabel: View {
     let server: RemoteServer
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
     @Environment(\.openWindow) private var openWindow
+    /// The label can appear again, for example when a display is added. The checklist opens once per launch.
+    private static var didCheckSetup = false
 
     var body: some View {
         Image(nsImage: MenuBarIcon.image(connected: server.status.isConnected))
             .onAppear {
                 appearance.applyToApplication()
-                if SetupWindow.isNeeded {
+                defer { Self.didCheckSetup = true }
+                if !Self.didCheckSetup, SetupWindow.isNeeded {
                     openWindow(id: SetupWindow.id)
                     NSApplication.shared.activate()
                 }

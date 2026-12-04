@@ -11,6 +11,7 @@ import Observation
         let id: UInt32
         let name: String
         let frame: CGRect
+        let isBuiltin: Bool
     }
 
     struct RunningApp: Identifiable, Hashable {
@@ -48,6 +49,8 @@ import Observation
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// The last front app that is not MacRemote. The menu panel makes MacRemote the front app for a moment.
     @ObservationIgnored private var lastFrontApp: AppInfo?
+    /// Called when the overlay display changes, for example when a slideshow starts on the projector.
+    @ObservationIgnored var onDisplayChange: (() -> Void)?
 
     init() {
         displayChoice = Self.load(key: Self.displayKey) ?? .auto
@@ -86,7 +89,7 @@ import Observation
     func refresh() {
         let displays = Self.readDisplays()
         if displays != self.displays { self.displays = displays }
-        let infos = displays.map { DisplayInfo(id: $0.id, frame: $0.frame) }
+        let infos = displays.map { DisplayInfo(id: $0.id, frame: $0.frame, isBuiltin: $0.isBuiltin) }
         let presentation = DisplayChooser.presentation(displays: infos, windows: Self.readWindows())
         if presentation != self.presentation { self.presentation = presentation }
         let apps = Self.readRunningApps()
@@ -107,7 +110,10 @@ import Observation
                     .first { !$0.isTerminated }
                     .map { AppInfo(pid: $0.processIdentifier, name: $0.localizedName ?? bundleID, bundleID: bundleID) }
             })
-        if resolved != self.resolved { self.resolved = resolved }
+        guard resolved != self.resolved else { return }
+        let displayChanged = resolved.displayID != self.resolved?.displayID
+        self.resolved = resolved
+        if displayChanged { onDisplayChange?() }
     }
 
     // MARK: Reading the system
@@ -125,7 +131,9 @@ import Observation
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
         return ids.prefix(Int(count)).map { id in
-            NamedDisplay(id: id, name: names[id] ?? "Display \(id)", frame: CGDisplayBounds(id))
+            NamedDisplay(
+                id: id, name: names[id] ?? "Display \(id)", frame: CGDisplayBounds(id),
+                isBuiltin: CGDisplayIsBuiltin(id) != 0)
         }
     }
 

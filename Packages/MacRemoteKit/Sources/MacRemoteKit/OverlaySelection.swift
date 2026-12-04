@@ -4,10 +4,13 @@ import CoreGraphics
 public struct DisplayInfo: Sendable, Equatable {
     public let id: UInt32
     public let frame: CGRect
+    /// True for the laptop's own display. A presentation on another display (a projector) comes first.
+    public let isBuiltin: Bool
 
-    public init(id: UInt32, frame: CGRect) {
+    public init(id: UInt32, frame: CGRect, isBuiltin: Bool = false) {
         self.id = id
         self.frame = frame
+        self.isBuiltin = isBuiltin
     }
 }
 
@@ -58,17 +61,21 @@ public enum DisplayChooser {
     private static let presentationApps: Set<String> = ["com.apple.iWork.Keynote", "com.microsoft.Powerpoint"]
 
     /// Returns the presentation: a normal window (layer 0) that fills a display. Keynote and PowerPoint come
-    /// first, then browsers, then other apps, each in window-list order (front to back).
+    /// first, then browsers, then other apps. In each group, a window on an external display comes before a window
+    /// on the built-in display (the presenter view of Keynote and PowerPoint is on the laptop), then the
+    /// window-list order (front to back).
     public static func presentation(displays: [DisplayInfo], windows: [WindowInfo]) -> Presentation? {
-        let candidates = windows.compactMap { window -> (rank: Int, presentation: Presentation)? in
+        let candidates = windows.compactMap { window -> (rank: Int, builtin: Int, presentation: Presentation)? in
             guard window.layer == 0,
                 let display = displays.first(where: { fills(window.bounds, $0.frame) })
             else { return nil }
             let app = AppInfo(pid: window.pid, name: window.ownerName, bundleID: window.bundleID)
-            return (rank(window.bundleID), Presentation(displayID: display.id, app: app))
+            return (rank(window.bundleID), display.isBuiltin ? 1 : 0, Presentation(displayID: display.id, app: app))
         }
         return candidates.enumerated()
-            .min { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }?
+            .min {
+                ($0.element.rank, $0.element.builtin, $0.offset) < ($1.element.rank, $1.element.builtin, $1.offset)
+            }?
             .element.presentation
     }
 

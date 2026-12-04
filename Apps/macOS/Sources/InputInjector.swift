@@ -84,8 +84,12 @@ import MacRemoteKit
             !running.isTerminated
         else { return "The slide app is not running." }
         if BrowserList.needsActivation(app.bundleID), !running.isActive {
+            // macOS can refuse or delay the activation. Wait up to 0.3 s for the browser to come to the front.
             running.activate()
-            try? await Task.sleep(for: .milliseconds(100))
+            for _ in 0..<6 where !running.isActive {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard running.isActive else { return "Could not bring \(app.name) to the front." }
         }
         post(key) { $0.postToPid(app.pid) }
         return nil

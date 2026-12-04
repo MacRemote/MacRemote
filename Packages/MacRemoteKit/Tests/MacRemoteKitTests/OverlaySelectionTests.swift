@@ -3,7 +3,7 @@ import Testing
 
 @testable import MacRemoteKit
 
-private let main = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+private let main = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isBuiltin: true)
 private let projector = DisplayInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 1920, height: 1080))
 private let keynote = AppInfo(pid: 10, name: "Keynote", bundleID: "com.apple.iWork.Keynote")
 private let zoom = AppInfo(pid: 20, name: "zoom.us", bundleID: "us.zoom.xos")
@@ -36,6 +36,13 @@ struct DisplayChooserTests {
     @Test func otherLayersAreIgnored() {
         let found = DisplayChooser.presentation(displays: [main], windows: [window(zoom, main.frame, layer: 25)])
         #expect(found == nil)
+    }
+
+    @Test func presenterViewLosesToTheProjector() {
+        // Keynote with the presenter view: one window on the laptop (front), one on the projector.
+        let found = DisplayChooser.presentation(
+            displays: [main, projector], windows: [window(keynote, main.frame), window(keynote, projector.frame)])
+        #expect(found?.displayID == 2)
     }
 
     @Test func presentationAppIsPreferred() {

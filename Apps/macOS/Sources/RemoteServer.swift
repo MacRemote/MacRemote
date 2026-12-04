@@ -52,6 +52,13 @@ import Observation
     ) {
         self.injector = injector
         self.tracker = tracker
+        defer {
+            // The pointer stays on the overlay display: a new display starts with the pointer at its center.
+            tracker.onDisplayChange = { [weak self] in
+                guard let self, gate.active != nil else { return }
+                presenterState.recenter(in: self.tracker.overlayFrame)
+            }
+        }
         self.store = store
         self.macID = macID
         self.macName = macName

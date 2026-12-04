@@ -13,8 +13,6 @@ struct SetupWindow: View {
     }
 
     @State private var isAccessGranted = AccessibilityAccess.isGranted
-    @State private var opensAtLogin = LoginItem.isEnabled
-    @State private var loginError: String?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
@@ -35,15 +33,8 @@ struct SetupWindow: View {
                 Text("Click Allow when macOS asks. The iPhone finds the Mac on the local network.")
             }
 
-            item(3, done: opensAtLogin, title: "Open at login") {
-                Toggle("Open MacRemote at login", isOn: $opensAtLogin)
-                    .onChange(of: opensAtLogin) { _, enabled in
-                        loginError = LoginItem.set(enabled)
-                        opensAtLogin = LoginItem.isEnabled
-                    }
-                if let loginError {
-                    Text(loginError).foregroundStyle(Color.mr.danger)
-                }
+            item(3, done: LoginItem.isEnabled, title: "Open at login") {
+                LoginItemToggle(title: "Open MacRemote at login")
             }
 
             item(4, done: nil, title: "Pair your iPhone") {
