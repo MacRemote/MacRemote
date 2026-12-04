@@ -35,7 +35,10 @@ public struct MotionMapper: Sendable {
     /// Rotation rates below this value, in radians per second, have no effect.
     public var deadZone: Double
 
-    public init(sensitivity: Double = 0.5, deadZone: Double = 0.02) {
+    /// The sensitivity for a new mapper. Device tests showed that 0.5 is too slow.
+    public static let defaultSensitivity = 0.6
+
+    public init(sensitivity: Double = defaultSensitivity, deadZone: Double = 0.02) {
         self.sensitivity = sensitivity
         self.deadZone = deadZone
     }
