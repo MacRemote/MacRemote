@@ -16,6 +16,8 @@ import MacRemoteKit
     private var remainder = CGPoint.zero
     /// The mouse buttons that MacRemote pressed and did not release yet.
     private(set) var pressedButtons: Set<MouseButton> = []
+    /// The part of the scroll that is smaller than one pixel. It is added to the next scroll.
+    private var scrollRemainder = 0.0
 
     /// Moves the pointer from its current location. The pointer stays on a display.
     func movePointer(by delta: PointerDelta) {
@@ -29,7 +31,61 @@ import MacRemoteKit
 
         let current = currentLocation()
         let target = PointerClamp.clamp(CGPoint(x: current.x + stepX, y: current.y + stepY), to: displayBounds())
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?
+        movePointer(to: target)
+    }
+
+    /// Moves the pointer to a point in global display coordinates. While a button is down, it is a drag.
+    func movePointer(to target: CGPoint) {
+        guard AccessibilityAccess.isGranted else { return }
+        let (type, button): (CGEventType, CGMouseButton) =
+            if pressedButtons.contains(.left) {
+                (.leftMouseDragged, .left)
+            } else if pressedButtons.contains(.right) {
+                (.rightMouseDragged, .right)
+            } else {
+                (.mouseMoved, .left)
+            }
+        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: target, mouseButton: button)?
+            .post(tap: .cghidEventTap)
+    }
+
+    /// Double clicks the left button at the current pointer location. The second click has click state 2, so apps
+    /// see a double click.
+    func doubleClick() {
+        guard AccessibilityAccess.isGranted else { return }
+        let location = currentLocation()
+        for clickState in [1, 2] {
+            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let event = CGEvent(
+                    mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
+                event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+                event?.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    /// Presses or releases a mouse button, for a drag. ``releaseAll()`` releases a button that stays down.
+    func setButton(_ button: MouseButton, down: Bool) {
+        guard AccessibilityAccess.isGranted, pressedButtons.contains(button) != down else { return }
+        let (downType, upType, cgButton) = Self.events(for: button)
+        CGEvent(
+            mouseEventSource: source, mouseType: down ? downType : upType, mouseCursorPosition: currentLocation(),
+            mouseButton: cgButton)?
+            .post(tap: .cghidEventTap)
+        if down { pressedButtons.insert(button) } else { pressedButtons.remove(button) }
+    }
+
+    /// Scrolls by `dy` pixels. Positive `dy` scrolls the content down (shows what is further down).
+    func scroll(dy: Double) {
+        guard AccessibilityAccess.isGranted else { return }
+        let wanted = dy + scrollRemainder
+        let step = wanted.rounded(.towardZero)
+        scrollRemainder = wanted - step
+        guard step != 0 else { return }
+        // A positive wheel value moves the content down, toward the top of the document.
+        CGEvent(
+            scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: Int32(-step), wheel2: 0,
+            wheel3: 0)?
             .post(tap: .cghidEventTap)
     }
 
