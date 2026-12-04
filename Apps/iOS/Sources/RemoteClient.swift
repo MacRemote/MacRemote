@@ -105,6 +105,9 @@ import UIKit
         }
     }
 
+    /// Called on the main actor with the result of a command.
+    var onResult: ((UInt32, String?) -> Void)?
+
     private func handle(_ message: RemoteMessage) {
         switch message {
         case .welcome(let macName):
@@ -115,7 +118,9 @@ import UIKit
             setStatus(.inUse(byDeviceName: name))
         case .released:
             setStatus(.inUse(byDeviceName: "another iPhone"))
-        case .hello, .pointerDelta, .click, .slide, .ping:
+        case .result(let id, let failure):
+            onResult?(id, failure)
+        case .hello, .pointerDelta, .ping, .mode, .command, .tool, .resize:
             break
         }
     }

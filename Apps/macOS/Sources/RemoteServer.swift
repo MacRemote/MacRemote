@@ -211,14 +211,16 @@ import Observation
         }
         guard gate.accepts(messageFrom: id) else { return }
         switch message {
-        case .hello, .ping, .welcome, .inUse, .released:
+        case .hello, .ping, .welcome, .inUse, .released, .result, .mode, .tool, .resize:
             break
         case .pointerDelta(let dx, let dy):
             injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
-        case .click(let button):
-            injector.click(button)
-        case .slide(let direction):
-            injector.pressSlideKey(direction)
+        case .command(_, let command):
+            switch command {
+            case .click(let button): injector.click(button)
+            case .slide(let direction): injector.pressSlideKey(direction)
+            case .blackScreen, .recenter: break
+            }
         }
     }
 

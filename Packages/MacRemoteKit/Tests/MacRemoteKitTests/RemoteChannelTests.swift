@@ -95,13 +95,13 @@ struct RemoteChannelTests {
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
-        client.send(.hello(protocolVersion: 2, deviceID: "phone", deviceName: "Test"))
-        client.send(.slide(.next))
+        client.send(.hello(protocolVersion: 3, deviceID: "phone", deviceName: "Test"))
+        client.send(.command(id: 1, .slide(.next)))
 
         #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
         #expect(
             server.received.withLock { $0 } == [
-                .hello(protocolVersion: 2, deviceID: "phone", deviceName: "Test"), .slide(.next),
+                .hello(protocolVersion: 3, deviceID: "phone", deviceName: "Test"), .command(id: 1, .slide(.next)),
             ]
         )
     }
@@ -113,7 +113,7 @@ struct RemoteChannelTests {
         let (client, states) = connectClient(to: port, key: SymmetricKey(data: Data(repeating: 2, count: 32)))
         defer { client.cancel() }
 
-        client.send(.click(.left))
+        client.send(.command(id: 2, .click(.left)))
         #expect(await waitUntil(timeout: .seconds(3)) { states.containsRejection() })
 
         #expect(server.received.withLock { $0.isEmpty })
@@ -164,15 +164,15 @@ struct RemoteChannelTests {
         }
 
         #expect(await waitUntil { statesA.contains(.ready) && statesB.contains(.ready) })
-        clientA.send(.slide(.next))
-        clientB.send(.slide(.previous))
-        impostor.send(.click(.left))
+        clientA.send(.command(id: 1, .slide(.next)))
+        clientB.send(.command(id: 1, .slide(.previous)))
+        impostor.send(.command(id: 2, .click(.left)))
         #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
         _ = await waitUntil(timeout: .seconds(1)) { false }
         #expect(
-            Set(server.received.withLock { $0.map { "\($0)" } }) == [
-                "slide(MacRemoteKit.SlideDirection.next)", "slide(MacRemoteKit.SlideDirection.previous)",
-            ])
+            Set(server.received.withLock { $0.map { "\($0)" } })
+                == Set(
+                    [RemoteMessage.command(id: 1, .slide(.next)), .command(id: 1, .slide(.previous))].map { "\($0)" }))
         #expect(!impostorStates.contains(.ready))
     }
 
@@ -182,7 +182,7 @@ struct RemoteChannelTests {
         let port = try await server.start()
         let (client, states) = connectClient(to: port)
         defer { client.cancel() }
-        client.send(.slide(.next))
+        client.send(.command(id: 1, .slide(.next)))
         _ = await waitUntil(timeout: .seconds(2)) { false }
         #expect(!states.contains(.ready))
         #expect(server.received.withLock { $0.isEmpty })

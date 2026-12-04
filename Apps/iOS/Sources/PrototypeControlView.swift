@@ -11,6 +11,7 @@ struct PrototypeControlView: View {
     // Resets to false also when the system cancels the gesture (Control Center, a call, the lock button).
     @GestureState private var isHolding = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var commandID: UInt32 = 0
 
     var body: some View {
         VStack(spacing: 14) {
@@ -22,7 +23,7 @@ struct PrototypeControlView: View {
             }
 
             HStack(spacing: 8) {
-                Button("Click") { model.client.send(.click(.left)) }
+                Button("Click") { send(.click(.left)) }
                     .buttonStyle(MRButtonStyle(.ghost))
                 Button("Disconnect") { model.disconnect() }
                     .buttonStyle(MRButtonStyle(.danger))
@@ -34,13 +35,13 @@ struct PrototypeControlView: View {
 
             HStack(spacing: 8) {
                 Button {
-                    model.client.send(.slide(.previous))
+                    send(.slide(.previous))
                 } label: {
                     Label("Previous", systemImage: "chevron.left")
                 }
                 .buttonStyle(MRButtonStyle(.ghost))
                 Button {
-                    model.client.send(.slide(.next))
+                    send(.slide(.next))
                 } label: {
                     Label("Next", systemImage: "chevron.right")
                 }
@@ -76,6 +77,11 @@ struct PrototypeControlView: View {
             streamer = nil
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+
+    private func send(_ command: RemoteCommand) {
+        commandID &+= 1
+        model.client.send(.command(id: commandID, command))
     }
 
     private var macName: String {

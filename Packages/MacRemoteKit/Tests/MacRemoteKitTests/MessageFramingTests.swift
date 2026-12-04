@@ -7,9 +7,22 @@ struct MessageFramingTests {
     private let samples: [RemoteMessage] = [
         .hello(protocolVersion: 1, deviceID: "phone", deviceName: "iPhone"),
         .pointerDelta(dx: 1.5, dy: -2),
-        .click(.left),
-        .slide(.next),
-        .slide(.previous),
+        .command(id: 1, .click(.left)),
+        .command(id: 2, .slide(.next)),
+        .command(id: 3, .slide(.previous)),
+        .command(id: 4, .blackScreen),
+        .command(id: UInt32.max, .recenter),
+        .mode(.presenter),
+        .mode(.airMouse),
+        .tool(.laser, locked: false),
+        .tool(.spotlight, locked: true),
+        .tool(nil, locked: false),
+        .resize(.spotlight, steps: -2),
+        .result(id: 7, failure: nil),
+        .result(id: 8, failure: "Accessibility access is off on the Mac."),
+        .welcome(macName: "Mac"),
+        .inUse(byDeviceName: "Other"),
+        .released,
     ]
 
     private func header(_ length: Int) -> Data {
@@ -26,7 +39,7 @@ struct MessageFramingTests {
 
     @Test func decodesSplitFrames() throws {
         let first = RemoteMessage.pointerDelta(dx: 3, dy: 4)
-        let second = RemoteMessage.slide(.next)
+        let second = RemoteMessage.command(id: 2, .slide(.next))
         let bytes = try MessageFraming.encode(first) + MessageFraming.encode(second)
         var decoder = MessageDecoder<RemoteMessage>()
         var collected: [RemoteMessage] = []
@@ -37,8 +50,8 @@ struct MessageFramingTests {
     }
 
     @Test func decodesTwoFramesInOneChunk() throws {
-        let first = RemoteMessage.click(.left)
-        let second = RemoteMessage.slide(.previous)
+        let first = RemoteMessage.command(id: 1, .click(.left))
+        let second = RemoteMessage.command(id: 3, .slide(.previous))
         var decoder = MessageDecoder<RemoteMessage>()
         let decoded = try decoder.append(MessageFraming.encode(first) + MessageFraming.encode(second))
         #expect(decoded == [first, second])

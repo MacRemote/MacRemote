@@ -11,14 +11,45 @@ public enum RemoteMessage: ChannelMessage {
     case inUse(byDeviceName: String)
     /// Mac to iPhone: the Mac gave control to another iPhone. This iPhone waits on standby.
     case released
-    /// A relative pointer movement in screen points. Positive `dy` moves down.
+    /// iPhone to Mac: the control mode of the session. A new session starts in presenter mode.
+    case mode(RemoteMode)
+    /// A relative pointer movement in screen points. Positive `dy` moves down. In presenter mode it moves the
+    /// overlay pointer. In Air Mouse mode it moves the cursor.
     case pointerDelta(dx: Double, dy: Double)
-    /// A mouse click at the current pointer location.
-    case click(MouseButton)
-    /// A slide change.
-    case slide(SlideDirection)
+    /// iPhone to Mac: a command. The Mac answers with ``result(id:failure:)`` and the same `id`.
+    case command(id: UInt32, RemoteCommand)
+    /// iPhone to Mac: the presenter tool to show, or `nil` to hide it.
+    case tool(PresenterTool?, locked: Bool)
+    /// iPhone to Mac: changes the size level of a tool by `steps` (negative is smaller).
+    case resize(PresenterTool, steps: Int)
+    /// Mac to iPhone: the result of a command. `failure` is `nil` when the command ran.
+    case result(id: UInt32, failure: String?)
     /// A heartbeat. ``RemoteChannel`` sends and consumes it; it never reaches the app.
     case ping
+}
+
+/// The control mode of a session.
+public enum RemoteMode: String, Codable, Sendable {
+    case presenter
+    case airMouse
+}
+
+/// A command that the Mac confirms.
+public enum RemoteCommand: Codable, Equatable, Sendable {
+    /// A slide change.
+    case slide(SlideDirection)
+    /// Makes the slides black, or shows them again.
+    case blackScreen
+    /// A mouse click at the current pointer location.
+    case click(MouseButton)
+    /// Moves the pointer to the center of the overlay display.
+    case recenter
+}
+
+/// A presenter tool on the overlay.
+public enum PresenterTool: String, Codable, Sendable, CaseIterable {
+    case laser
+    case spotlight
 }
 
 /// A mouse button.
