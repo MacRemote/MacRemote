@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Synchronization
@@ -14,9 +15,9 @@ private final class LoopbackServer: Sendable {
     private let channels = Mutex<[RemoteChannel]>([])
     private let port = Mutex<NWEndpoint.Port?>(nil)
 
-    init(passcode: String, heartbeat: RemoteChannel.Heartbeat? = .standard) throws {
+    init(keys: [String: SymmetricKey] = ["phone": testKey], heartbeat: RemoteChannel.Heartbeat? = .standard) throws {
         self.heartbeat = heartbeat
-        let parameters = RemoteService.parameters(passcode: passcode)
+        let parameters = RemoteService.serverParameters(keys: keys)
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
     }
@@ -68,10 +69,14 @@ private final class StateLog: Sendable {
     }
 }
 
+private let testKey = SymmetricKey(data: Data(repeating: 1, count: 32))
+
 private func connectClient(
-    to port: NWEndpoint.Port, passcode: String, heartbeat: RemoteChannel.Heartbeat? = .standard
+    to port: NWEndpoint.Port, deviceID: String = "phone", key: SymmetricKey = testKey,
+    heartbeat: RemoteChannel.Heartbeat? = .standard
 ) -> (RemoteChannel, StateLog) {
-    let connection = NWConnection(host: "127.0.0.1", port: port, using: RemoteService.parameters(passcode: passcode))
+    let connection = NWConnection(
+        host: "127.0.0.1", port: port, using: RemoteService.clientParameters(deviceID: deviceID, key: key))
     let channel = RemoteChannel(connection: connection)
     let states = StateLog()
     channel.start(heartbeat: heartbeat, onState: { state in states.append(state) }, onMessage: { _ in })
@@ -79,36 +84,30 @@ private func connectClient(
 }
 
 struct RemoteChannelTests {
-    @Test func passcodeIsSixDigits() {
-        for _ in 0..<100 {
-            let passcode = RemoteService.makePasscode()
-            #expect(passcode.count == 6)
-            #expect(passcode.allSatisfy { $0.isASCII && $0.isNumber })
-        }
-    }
-
-    @Test func deliversMessagesWithSamePasscode() async throws {
-        let server = try LoopbackServer(passcode: "123456")
+    @Test func deliversMessagesWithPairedKey() async throws {
+        let server = try LoopbackServer()
         defer { server.stop() }
         let port = try await server.start()
-        let (client, states) = connectClient(to: port, passcode: "123456")
+        let (client, states) = connectClient(to: port)
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
-        client.send(.hello(protocolVersion: 1, deviceName: "Test"))
+        client.send(.hello(protocolVersion: 2, deviceID: "phone", deviceName: "Test"))
         client.send(.slide(.next))
 
         #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
         #expect(
-            server.received.withLock { $0 } == [.hello(protocolVersion: 1, deviceName: "Test"), .slide(.next)]
+            server.received.withLock { $0 } == [
+                .hello(protocolVersion: 2, deviceID: "phone", deviceName: "Test"), .slide(.next),
+            ]
         )
     }
 
-    @Test func wrongPasscodeNeverDelivers() async throws {
-        let server = try LoopbackServer(passcode: "123456")
+    @Test func wrongKeyNeverDelivers() async throws {
+        let server = try LoopbackServer()
         defer { server.stop() }
         let port = try await server.start()
-        let (client, states) = connectClient(to: port, passcode: "654321")
+        let (client, states) = connectClient(to: port, key: SymmetricKey(data: Data(repeating: 2, count: 32)))
         defer { client.cancel() }
 
         client.send(.click(.left))
@@ -121,10 +120,10 @@ struct RemoteChannelTests {
     private let fastHeartbeat = RemoteChannel.Heartbeat(interval: .milliseconds(100), timeout: .milliseconds(600))
 
     @Test func silentPeerTimesOut() async throws {
-        let server = try LoopbackServer(passcode: "123456", heartbeat: fastHeartbeat)
+        let server = try LoopbackServer(heartbeat: fastHeartbeat)
         defer { server.stop() }
         let port = try await server.start()
-        let (client, states) = connectClient(to: port, passcode: "123456", heartbeat: nil)
+        let (client, states) = connectClient(to: port, heartbeat: nil)
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
@@ -132,16 +131,57 @@ struct RemoteChannelTests {
     }
 
     @Test func heartbeatKeepsIdleChannelAlive() async throws {
-        let server = try LoopbackServer(passcode: "123456", heartbeat: fastHeartbeat)
+        let server = try LoopbackServer(heartbeat: fastHeartbeat)
         defer { server.stop() }
         let port = try await server.start()
-        let (client, states) = connectClient(to: port, passcode: "123456", heartbeat: fastHeartbeat)
+        let (client, states) = connectClient(to: port, heartbeat: fastHeartbeat)
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
         _ = await waitUntil(timeout: .milliseconds(1500)) { false }
         #expect(!server.states.containsFailure())
         #expect(!states.containsFailure())
+        #expect(server.received.withLock { $0.isEmpty })
+    }
+
+    @Test func twoPairedDevicesConnect() async throws {
+        let keyA = SymmetricKey(data: Data(repeating: 0xA, count: 32))
+        let keyB = SymmetricKey(data: Data(repeating: 0xB, count: 32))
+        let server = try LoopbackServer(keys: ["A": keyA, "B": keyB])
+        defer { server.stop() }
+        let port = try await server.start()
+
+        let (clientA, statesA) = connectClient(to: port, deviceID: "A", key: keyA)
+        let (clientB, statesB) = connectClient(to: port, deviceID: "B", key: keyB)
+        let (impostor, impostorStates) = connectClient(to: port, deviceID: "B", key: keyA)
+        defer {
+            clientA.cancel()
+            clientB.cancel()
+            impostor.cancel()
+        }
+
+        #expect(await waitUntil { statesA.contains(.ready) && statesB.contains(.ready) })
+        clientA.send(.slide(.next))
+        clientB.send(.slide(.previous))
+        impostor.send(.click(.left))
+        #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
+        _ = await waitUntil(timeout: .seconds(1)) { false }
+        #expect(
+            Set(server.received.withLock { $0.map { "\($0)" } }) == [
+                "slide(MacRemoteKit.SlideDirection.next)", "slide(MacRemoteKit.SlideDirection.previous)",
+            ])
+        #expect(!impostorStates.contains(.ready))
+    }
+
+    @Test func serverWithoutKeysAcceptsNothing() async throws {
+        let server = try LoopbackServer(keys: [:])
+        defer { server.stop() }
+        let port = try await server.start()
+        let (client, states) = connectClient(to: port)
+        defer { client.cancel() }
+        client.send(.slide(.next))
+        _ = await waitUntil(timeout: .seconds(2)) { false }
+        #expect(!states.contains(.ready))
         #expect(server.received.withLock { $0.isEmpty })
     }
 }

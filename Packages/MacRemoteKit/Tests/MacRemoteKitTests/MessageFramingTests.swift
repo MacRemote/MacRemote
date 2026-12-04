@@ -5,7 +5,7 @@ import Testing
 
 struct MessageFramingTests {
     private let samples: [RemoteMessage] = [
-        .hello(protocolVersion: 1, deviceName: "iPhone"),
+        .hello(protocolVersion: 1, deviceID: "phone", deviceName: "iPhone"),
         .pointerDelta(dx: 1.5, dy: -2),
         .click(.left),
         .slide(.next),
