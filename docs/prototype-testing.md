@@ -10,9 +10,13 @@ The simulator has no motion data. Thus, you must use a real iPhone for the motio
 
 ## Prepare
 
-1. Copy `Local.xcconfig.example` to `Local.xcconfig`.
-2. In `Local.xcconfig`, set `DEVELOPMENT_TEAM` to your Apple Developer Team ID.
-3. Run `just open`.
+1. In Xcode > Settings > Accounts, sign in with your Apple Account. A free Apple Account is sufficient. Xcode makes a Personal Team for it.
+2. Copy `Local.xcconfig.example` to `Local.xcconfig`.
+3. In `Local.xcconfig`, set `DEVELOPMENT_TEAM` to your Team ID. To find the ID of a Personal Team, run `defaults read com.apple.dt.Xcode IDEProvisioningTeams` and find `teamID`.
+4. On the iPhone, turn on Settings > Privacy & Security > Developer Mode.
+5. Run `just open`.
+
+With a Personal Team, the iPhone app stops after 7 days. Run it from Xcode again to install it again.
 
 ## Run the Mac app
 
@@ -23,14 +27,17 @@ The simulator has no motion data. Thus, you must use a real iPhone for the motio
 
 Note: macOS links Accessibility access to the code signature. If you build without signing (for example, with `just build-mac`), you must grant access again after each build.
 
+If MacRemote is on in the Accessibility list but the panel still shows **Grant…**, the entry is for a different signature. Run `tccutil reset Accessibility me.shengtuo.macremote.mac`. Then click **Grant…** again.
+
 ## Run the iPhone app
 
 1. Connect the iPhone to the Mac, or use wireless debugging.
 2. In Xcode, select the `MacRemote-iOS` scheme and your iPhone.
 3. Run the app.
-4. Allow Local Network access when iOS asks.
-5. Select your Mac in **Nearby Macs**.
-6. Type the passcode from the Mac panel. Tap **Connect**.
+4. If iOS shows "Untrusted Developer", go to Settings > General > VPN & Device Management. Trust your Apple Account. Then run the app again.
+5. Allow Local Network access when iOS asks.
+6. Select your Mac in **Nearby Macs**.
+7. Type the passcode from the Mac panel. Tap **Connect**.
 
 ## Hold the iPhone
 
@@ -64,12 +71,12 @@ Do each test. Write the result in the results table.
 |---|---|---|---|---|---|
 | | | | 1 | | |
 | | | | 2 | | |
-| | | | 3 | | |
+| 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 3 | Pass | The pointer feels OK. |
 | | | | 4 | | |
-| | | | 5 | | |
+| 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 5 | Pass | Google Slides: pass. Keynote, PowerPoint, and an external display: not tested. While the MacRemote panel is open, the keys go to the panel. |
 | | | | 6 | | |
 | | | | 7 | | |
 | | | | 8 | | |
 | | | | 9 | | |
-| | | | 10 | | |
-| | | | 11 | | |
+| 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 10 | Pass | 50 % is too slow. 60 % is good. The default is now 60 %. |
+| 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 11 | Fail | After a click on the Zoom toolbar, **Next** and **Previous** go to Zoom. The slides do not change. The MVP must send slide keys to the slides app. |
