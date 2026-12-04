@@ -20,16 +20,19 @@ public struct PairingInitiator: Sendable {
 
     private let deviceID: String
     private let deviceName: String
+    private let expectedMacID: String?
     private let privateKey: Curve25519.KeyAgreement.PrivateKey
     private let nonce: Data
     private var state = State.idle
 
+    /// - Parameter expectedMacID: the ID of the Mac that the user chose. A challenge from another Mac fails.
     public init(
-        deviceID: String, deviceName: String,
+        deviceID: String, deviceName: String, expectedMacID: String? = nil,
         privateKey: Curve25519.KeyAgreement.PrivateKey = .init(), nonce: Data = PairingCrypto.makeNonce()
     ) {
         self.deviceID = deviceID
         self.deviceName = deviceName
+        self.expectedMacID = expectedMacID
         self.privateKey = privateKey
         self.nonce = nonce
     }
@@ -48,6 +51,10 @@ public struct PairingInitiator: Sendable {
     public mutating func receive(_ message: PairingMessage) throws(PairingError) -> Step {
         switch (state, message) {
         case (.requested, .challenge(let macID, let macName, let macKey, let macNonce)):
+            if let expectedMacID, expectedMacID != macID {
+                state = .finished
+                throw .unexpectedMac
+            }
             let peer = try PairingCrypto.publicKey(macKey)
             let shared = try PairingCrypto.sharedSecret(privateKey, peer)
             let transcript = PairingCrypto.transcript(

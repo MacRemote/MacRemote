@@ -46,6 +46,15 @@ import Observation
             listener.newConnectionHandler = { [weak self] connection in
                 Self.onMain { self?.accept(connection) }
             }
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                Self.onMain {
+                    guard let self, let listener, listener === self.listener else { return }
+                    if case .failed(let error) = state {
+                        self.listener = nil
+                        self.state = .waiting(note: "Pairing cannot start: \(error.localizedDescription)")
+                    }
+                }
+            }
             listener.start(queue: .main)
             self.listener = listener
         } catch {

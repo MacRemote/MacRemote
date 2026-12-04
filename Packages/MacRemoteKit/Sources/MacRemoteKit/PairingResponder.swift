@@ -18,6 +18,9 @@ public struct PairingResponder: Sendable {
         case finished
     }
 
+    /// The longest device name that the Mac shows.
+    public static let maxDeviceNameLength = 64
+
     private let macID: String
     private let macName: String
     private let privateKey: Curve25519.KeyAgreement.PrivateKey
@@ -38,7 +41,13 @@ public struct PairingResponder: Sendable {
     public mutating func receive(_ message: PairingMessage) throws(PairingError) -> Step {
         switch (state, message) {
         case (.idle, .request(let deviceID, let deviceName, let commitment)):
-            state = .challenged(deviceID: deviceID, deviceName: deviceName, commitment: commitment)
+            // The device ID becomes the PSK identity and the Keychain account, so it must be a UUID.
+            guard let uuid = UUID(uuidString: deviceID) else {
+                state = .finished
+                throw .invalidRequest
+            }
+            state = .challenged(
+                deviceID: uuid.uuidString, deviceName: Self.cleanName(deviceName), commitment: commitment)
             return .send(
                 .challenge(
                     macID: macID, macName: macName, publicKey: privateKey.publicKey.rawRepresentation, nonce: nonce))
@@ -62,6 +71,20 @@ public struct PairingResponder: Sendable {
             state = .finished
             throw .unexpectedMessage
         }
+    }
+
+    /// Makes a device name safe to show: no line breaks or control characters, one space between words,
+    /// at most ``maxDeviceNameLength`` characters.
+    static func cleanName(_ name: String) -> String {
+        let words = name.unicodeScalars
+            .map {
+                CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : String($0)
+            }
+            .joined()
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        let short = String(words.prefix(maxDeviceNameLength))
+        return short.isEmpty ? "iPhone" : short
     }
 
     /// Applies the user's decision. Returns the reply for the iPhone, and the result when the user allowed it.

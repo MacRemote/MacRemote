@@ -30,12 +30,12 @@ import Observation
         state = .waitingForMac
     }
 
-    func start(endpoint: NWEndpoint, deviceID: String, deviceName: String) {
+    func start(endpoint: NWEndpoint, macID: String, deviceID: String, deviceName: String) {
         cancel()
         state = .connecting
         let channel = FramedChannel<PairingMessage>(
             connection: NWConnection(to: endpoint, using: RemoteService.pairingParameters()))
-        var initiator = PairingInitiator(deviceID: deviceID, deviceName: deviceName)
+        var initiator = PairingInitiator(deviceID: deviceID, deviceName: deviceName, expectedMacID: macID)
         let request = initiator.start()
         self.initiator = initiator
         self.channel = channel

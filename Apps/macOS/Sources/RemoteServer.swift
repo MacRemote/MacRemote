@@ -46,7 +46,7 @@ import Observation
     }
 
     func start() {
-        pairedDevices = store.all()
+        guard loadPairedDevices() else { return }
         startListener()
         expiryTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -85,8 +85,20 @@ import Observation
         DispatchQueue.main.async { MainActor.assumeIsolated(work) }
     }
 
+    /// Reads the paired devices. On a Keychain error the server keeps its current keys and reports the error,
+    /// so a read failure does not lock out every paired iPhone.
+    private func loadPairedDevices() -> Bool {
+        do {
+            pairedDevices = try store.loadAll()
+            return true
+        } catch {
+            status = .failed("Cannot read the paired devices from the Keychain (error \(error.status)).")
+            return false
+        }
+    }
+
     private func reloadKeys() {
-        pairedDevices = store.all()
+        guard loadPairedDevices() else { return }
         // A new listener takes the new keys. Open connections stay.
         listener?.cancel()
         listener = nil
@@ -105,8 +117,15 @@ import Observation
                     self.listenerChanged(state)
                 }
             }
-            listener.newConnectionHandler = { [weak self] connection in
-                Self.onMain { self?.accept(connection) }
+            listener.newConnectionHandler = { [weak self, weak listener] connection in
+                Self.onMain {
+                    // A connection from a replaced listener uses old keys. Close it.
+                    guard let self, let listener, listener === self.listener else {
+                        connection.cancel()
+                        return
+                    }
+                    self.accept(connection)
+                }
             }
             listener.start(queue: .main)
             self.listener = listener
@@ -166,8 +185,20 @@ import Observation
                 channels[id]?.cancel()
                 return
             }
+            // A connection keeps the device ID of its first hello.
+            if let known = devices[id], known.id != deviceID {
+                channels[id]?.cancel()
+                return
+            }
             devices[id] = (deviceID, String(deviceName.prefix(Self.maxDeviceNameLength)))
-            switch gate.receivedHello(from: id, protocolVersion: version) {
+            // An older connection of the same device (for example before a network drop) gives its place to this one.
+            let older = devices.first { $0.key != id && $0.value.id == deviceID }?.key
+            let decision = gate.receivedHello(from: id, protocolVersion: version, replacing: older)
+            if let older, decision != .reject {
+                devices.removeValue(forKey: older)
+                channels.removeValue(forKey: older)?.cancel()
+            }
+            switch decision {
             case .promote:
                 promoted(id)
             case .standby:

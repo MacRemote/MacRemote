@@ -36,6 +36,7 @@ import UIKit
     private let store: any PairingStore
     private let defaults: UserDefaults
     private var reconnect = ReconnectPolicy()
+    private var rejections = SessionRejectionPolicy()
     private var retryTask: Task<Void, Never>?
     private var isActive = true
     /// False after the user disconnects, until the user picks a Mac again.
@@ -69,7 +70,7 @@ import UIKit
     func choose(_ mac: NearbyMac) {
         notice = nil
         autoConnect = true
-        if isPaired(mac) {
+        if isPaired(mac), !rejections.needsPairing(macID: mac.id) {
             startSession(macID: mac.id)
         } else {
             screen = .pairing(macID: mac.id, macName: mac.name)
@@ -106,7 +107,7 @@ import UIKit
             // No retries in the background.
             retryTask?.cancel()
             retryTask = nil
-        } else if targetMacID != nil, client.status != .connecting, !client.isConnected {
+        } else if targetMacID != nil, !isSessionOpen {
             reconnect.reset()
             attemptSession()
         }
@@ -151,19 +152,22 @@ import UIKit
     private func clientChanged(_ status: RemoteClient.Status) {
         switch status {
         case .connected, .inUse:
+            if let macID = client.macID { rejections.connected(macID: macID) }
             screen = .session
             isReconnecting = false
             notice = nil
             reconnect.reset()
             pairing.cancel()
         case .keyRejected:
-            if let macID = client.macID {
-                store.remove(id: macID)
-                paired = store.all()
+            // Keep the record: one refusal can have another cause, and a new pairing replaces the record.
+            guard let macID = client.macID, rejections.rejected(macID: macID) else {
+                if screen == .session { isReconnecting = true }
+                scheduleRetry()
+                return
             }
             stopSession()
             screen = .nearby
-            notice = "This Mac removed the pairing. Pair again."
+            notice = "This Mac does not accept this iPhone. Choose the Mac to pair again."
         case .failed(let reason):
             guard targetMacID != nil else { return }
             if screen == .session {
@@ -179,18 +183,27 @@ import UIKit
         }
     }
 
+    /// True while a session connection is open or opening, also on standby. A new attempt would replace it.
+    private var isSessionOpen: Bool {
+        switch client.status {
+        case .connecting, .connected, .inUse: true
+        case .idle, .failed, .keyRejected: false
+        }
+    }
+
     // MARK: Pairing
 
     private func startPairingIfReady() {
         guard case .pairing(let macID, _) = screen else { return }
         if let endpoint = browser.mac(id: macID)?.pairingEndpoint {
-            pairing.start(endpoint: endpoint, deviceID: deviceID, deviceName: UIDevice.current.name)
+            pairing.start(endpoint: endpoint, macID: macID, deviceID: deviceID, deviceName: UIDevice.current.name)
         } else {
             pairing.wait()
         }
     }
 
     private func didPair(_ record: PairingRecord) {
+        rejections.paired(macID: record.id)
         store.save(record)
         paired = store.all()
         startSession(macID: record.id)
@@ -202,14 +215,16 @@ import UIKit
         if case .pairing = screen, pairing.state == .waitingForMac {
             startPairingIfReady()
         }
-        let isBusy = client.status == .connecting || client.isConnected || retryTask != nil
+        let isBusy = isSessionOpen || retryTask != nil
         if let targetMacID {
             // The target Mac came back: try now instead of waiting for the next retry.
             if !isBusy, browser.mac(id: targetMacID)?.sessionEndpoint != nil, client.status != .idle || isReconnecting {
                 attemptSession()
             }
         } else if autoConnect, screen == .nearby, !isBusy {
-            let nearbyPaired = browser.macs.filter { isPaired($0) && $0.sessionEndpoint != nil }
+            let nearbyPaired = browser.macs.filter {
+                isPaired($0) && $0.sessionEndpoint != nil && !rejections.needsPairing(macID: $0.id)
+            }
             let last = defaults.string(forKey: Key.lastMacID)
             if let mac = nearbyPaired.first(where: { $0.id == last }) ?? nearbyPaired.first {
                 startSession(macID: mac.id)

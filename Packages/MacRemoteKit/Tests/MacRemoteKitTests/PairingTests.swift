@@ -10,7 +10,7 @@ private func fixedKey(_ byte: UInt8) -> Curve25519.KeyAgreement.PrivateKey {
 
 private func makeInitiator(key: UInt8 = 1, nonce: UInt8 = 11) -> PairingInitiator {
     PairingInitiator(
-        deviceID: "phone-id", deviceName: "Tom's iPhone", privateKey: fixedKey(key),
+        deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", deviceName: "Tom's iPhone", privateKey: fixedKey(key),
         nonce: Data(repeating: nonce, count: 32))
 }
 
@@ -55,7 +55,7 @@ private func runUntilDecision(
     let mac = try #require(macResult)
     #expect(keyBytes(mac.key) == keyBytes(iPhoneResult.key))
     #expect(keyBytes(mac.key).count == 32)
-    #expect(mac.peerID == "phone-id" && mac.peerName == "Tom's iPhone")
+    #expect(mac.peerID == "6B29FC40-CA47-1067-B31D-00DD010662DA" && mac.peerName == "Tom's iPhone")
     #expect(iPhoneResult.peerID == "mac-id" && iPhoneResult.peerName == "Tom's MacBook Air")
     #expect(mac.code == iPhoneResult.code)
 }
@@ -67,7 +67,7 @@ private func runUntilDecision(
     var fakeMac = PairingResponder(
         macID: "mac-id", macName: "Tom's MacBook Air", privateKey: fixedKey(3), nonce: Data(repeating: 33, count: 32))
     var fakePhone = PairingInitiator(
-        deviceID: "phone-id", deviceName: "Tom's iPhone", privateKey: fixedKey(4),
+        deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", deviceName: "Tom's iPhone", privateKey: fixedKey(4),
         nonce: Data(repeating: 44, count: 32))
 
     let phoneSide = try runUntilDecision(&phone, &fakeMac)
@@ -146,4 +146,38 @@ private func runUntilDecision(
         let code = PairingCrypto.code(transcript: Data(repeating: byte, count: 32))
         #expect((0..<1_000_000).contains(code))
     }
+}
+
+@Test func initiatorRejectsAnotherMac() throws {
+    var initiator = PairingInitiator(
+        deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", deviceName: "Phone", expectedMacID: "the-chosen-mac",
+        privateKey: fixedKey(1),
+        nonce: Data(repeating: 11, count: 32))
+    var responder = makeResponder()  // macID "mac-id"
+    guard case .send(let challenge) = try responder.receive(initiator.start()) else { return }
+    #expect(throws: PairingError.unexpectedMac) { try initiator.receive(challenge) }
+}
+
+@Test func responderRejectsAnInvalidDeviceID() throws {
+    var responder = makeResponder()
+    let request = PairingMessage.request(deviceID: "not a uuid", deviceName: "Phone", commitment: Data(count: 32))
+    #expect(throws: PairingError.invalidRequest) { try responder.receive(request) }
+}
+
+@Test func responderCleansTheDeviceName() throws {
+    let deviceID = UUID().uuidString
+    var initiator = PairingInitiator(
+        deviceID: deviceID, deviceName: "Evil\nMacBook wants nothing.\r" + String(repeating: "x", count: 100),
+        privateKey: fixedKey(1), nonce: Data(repeating: 11, count: 32))
+    var responder = makeResponder()
+    guard case .send(let challenge) = try responder.receive(initiator.start()),
+        case .send(let reveal, _) = try initiator.receive(challenge),
+        case .awaitingDecision(let name, _) = try responder.receive(reveal)
+    else {
+        Issue.record("The exchange must reach the decision")
+        return
+    }
+    #expect(!name.contains("\n") && !name.contains("\r"))
+    #expect(name.count <= PairingResponder.maxDeviceNameLength)
+    #expect(name.hasPrefix("Evil MacBook"))
 }

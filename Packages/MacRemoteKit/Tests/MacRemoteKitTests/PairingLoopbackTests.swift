@@ -57,7 +57,7 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     #expect(await waitFor { pairingPort.withLock { $0 } != nil })
 
     // The iPhone: an initiator.
-    let initiator = Mutex(PairingInitiator(deviceID: "phone", deviceName: "Test iPhone"))
+    let initiator = Mutex(PairingInitiator(deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", deviceName: "Test iPhone"))
     let phoneChannel = FramedChannel<PairingMessage>(
         connection: NWConnection(
             host: "127.0.0.1", port: pairingPort.withLock { $0! }, using: RemoteService.pairingParameters()))
@@ -106,7 +106,7 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     let client = RemoteChannel(
         connection: NWConnection(
             host: "127.0.0.1", port: sessionPort.withLock { $0! },
-            using: RemoteService.clientParameters(deviceID: "phone", key: phone.key)))
+            using: RemoteService.clientParameters(deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", key: phone.key)))
     client.start(onState: { state in if state == .ready { client.send(.slide(.next)) } }, onMessage: { _ in })
     defer { client.cancel() }
     #expect(await waitFor { received.withLock { $0 } == [.slide(.next)] })

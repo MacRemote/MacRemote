@@ -113,3 +113,38 @@ struct ConnectionGateTests {
         #expect(gate.active == nil)
     }
 }
+
+struct ConnectionGateReplaceTests {
+    private let start = ContinuousClock.now
+    private let version = MacRemoteKit.protocolVersion
+
+    @Test func helloReplacingActiveTakesControl() {
+        var gate = ConnectionGate<Int>()
+        for id in [1, 2, 3] { gate.opened(id, at: start) }
+        _ = gate.receivedHello(from: 1, protocolVersion: version)
+        _ = gate.receivedHello(from: 2, protocolVersion: version)
+        // Connection 3 is the same device as connection 1, after a network drop.
+        #expect(gate.receivedHello(from: 3, protocolVersion: version, replacing: 1) == .promote)
+        #expect(gate.active == 3)
+        #expect(gate.standby == [2])
+        // The old connection closes later. It must not change the controller.
+        #expect(gate.closed(1) == nil)
+        #expect(gate.active == 3)
+    }
+
+    @Test func helloReplacingStandbyKeepsItsPlace() {
+        var gate = ConnectionGate<Int>()
+        for id in [1, 2, 3, 4] { gate.opened(id, at: start) }
+        _ = gate.receivedHello(from: 1, protocolVersion: version)
+        _ = gate.receivedHello(from: 2, protocolVersion: version)
+        _ = gate.receivedHello(from: 3, protocolVersion: version)
+        #expect(gate.receivedHello(from: 4, protocolVersion: version, replacing: 2) == .standby)
+        #expect(gate.standby == [4, 3])
+    }
+
+    @Test func helloReplacingUnknownIsANormalHello() {
+        var gate = ConnectionGate<Int>()
+        gate.opened(1, at: start)
+        #expect(gate.receivedHello(from: 1, protocolVersion: version, replacing: 9) == .promote)
+    }
+}

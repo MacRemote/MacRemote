@@ -32,11 +32,24 @@ public struct ConnectionGate<ID: Hashable & Sendable>: Sendable {
     }
 
     /// Decides what to do with a hello.
-    public mutating func receivedHello(from id: ID, protocolVersion: Int) -> HelloDecision {
+    ///
+    /// - Parameter replacing: an older connection of the same device, for example after a network drop. The new
+    ///   connection takes its place (control or its standby position), and the old connection no longer counts.
+    public mutating func receivedHello(from id: ID, protocolVersion: Int, replacing old: ID? = nil) -> HelloDecision {
         if id == active { return .promote }
         if standby.contains(id) { return .standby }
         guard pending.removeValue(forKey: id) != nil, protocolVersion == MacRemoteKit.protocolVersion else {
             return .reject
+        }
+        if let old, old != id {
+            if old == active {
+                active = id
+                return .promote
+            }
+            if let index = standby.firstIndex(of: old) {
+                standby[index] = id
+                return .standby
+            }
         }
         if active == nil {
             active = id

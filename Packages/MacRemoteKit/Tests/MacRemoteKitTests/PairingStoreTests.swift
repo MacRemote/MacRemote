@@ -55,3 +55,8 @@ private func exercise(_ store: some PairingStore) {
     #expect(DeviceIdentity.id(in: defaults) == first)
     #expect(DeviceIdentity.id(in: defaults, key: "macID") != first)
 }
+
+@Test func keychainLoadAllOfAnEmptyServiceIsEmpty() throws {
+    let store = KeychainPairingStore(service: "me.shengtuo.macremote.tests.\(UUID().uuidString)")
+    #expect(try store.loadAll().isEmpty)
+}

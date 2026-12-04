@@ -29,6 +29,10 @@ public enum PairingError: Error, Equatable, Sendable {
     case denied
     /// The Mac's confirmation is not valid.
     case badConfirmation
+    /// The Mac that answered is not the Mac that the user chose.
+    case unexpectedMac
+    /// The request has a device ID that is not valid.
+    case invalidRequest
 }
 
 /// The result of a successful pairing, on one side.
