@@ -3,7 +3,10 @@ import MacRemoteKit
 import Network
 import Observation
 
-/// Advertises the MacRemote service and lets one iPhone control the Mac at a time.
+/// Advertises the session service and lets one paired iPhone control the Mac at a time.
+///
+/// Each paired iPhone connects with its own key. Other paired iPhones wait on standby, and the user can switch
+/// control to one of them.
 @MainActor @Observable final class RemoteServer {
     enum Status: Equatable {
         case starting
@@ -12,24 +15,38 @@ import Observation
         case failed(String)
     }
 
+    /// A paired iPhone that is connected but waits for control.
+    struct StandbyDevice: Equatable, Identifiable {
+        let id: String
+        let name: String
+    }
+
     private static let maxDeviceNameLength = 64
 
+    let macID: String
+    let macName: String
     private(set) var status: Status = .starting
-    /// The passcode that the iPhone user must type. It changes on each launch,
-    /// and after too many failed attempts.
-    private(set) var passcode = RemoteService.makePasscode()
+    private(set) var pairedDevices: [PairingRecord] = []
+    private(set) var standbyDevices: [StandbyDevice] = []
 
     private let injector: InputInjector
+    private let store: any PairingStore
     private var listener: NWListener?
     private var gate = ConnectionGate<ObjectIdentifier>()
     private var channels: [ObjectIdentifier: RemoteChannel] = [:]
+    /// The paired device ID and name of each connection, from its hello.
+    private var devices: [ObjectIdentifier: (id: String, name: String)] = [:]
     private var expiryTask: Task<Void, Never>?
 
-    init(injector: InputInjector) {
+    init(injector: InputInjector, store: any PairingStore, macID: String, macName: String) {
         self.injector = injector
+        self.store = store
+        self.macID = macID
+        self.macName = macName
     }
 
     func start() {
+        pairedDevices = store.all()
         startListener()
         expiryTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -39,15 +56,49 @@ import Observation
         }
     }
 
+    /// Stores a new pairing and accepts its key from now on.
+    func addPairing(_ record: PairingRecord) {
+        store.save(record)
+        reloadKeys()
+    }
+
+    /// Deletes a pairing and closes the connections of that device.
+    func removePairing(deviceID: String) {
+        store.remove(id: deviceID)
+        for (id, device) in devices where device.id == deviceID {
+            channels[id]?.cancel()
+        }
+        reloadKeys()
+    }
+
+    /// Gives control to a standby device.
+    func switchTo(deviceID: String) {
+        guard let id = devices.first(where: { $0.value.id == deviceID && gate.standby.contains($0.key) })?.key,
+            let old = gate.switchTo(id)
+        else { return }
+        channels[old]?.send(.released)
+        promoted(id)
+    }
+
     /// Runs `work` on the main actor, in the order of the calls.
     private nonisolated static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated(work) }
     }
 
+    private func reloadKeys() {
+        pairedDevices = store.all()
+        // A new listener takes the new keys. Open connections stay.
+        listener?.cancel()
+        listener = nil
+        startListener()
+    }
+
     private func startListener() {
+        let keys = Dictionary(uniqueKeysWithValues: pairedDevices.map { ($0.id, $0.key) })
         do {
-            let listener = try NWListener(using: RemoteService.parameters(passcode: passcode))
-            listener.service = NWListener.Service(type: RemoteService.bonjourType)
+            let listener = try NWListener(using: RemoteService.serverParameters(keys: keys))
+            listener.service = NWListener.Service(
+                type: RemoteService.bonjourType, txtRecord: RemoteService.txtRecord(macID: macID))
             listener.stateUpdateHandler = { [weak self, weak listener] state in
                 Self.onMain {
                     guard let self, let listener, listener === self.listener else { return }
@@ -95,20 +146,33 @@ import Observation
         case .failed, .cancelled:
             guard channels.removeValue(forKey: id) != nil else { return }
             let wasActive = gate.active == id
-            if gate.closed(id) {
-                rotatePasscode()
+            let next = gate.closed(id)
+            devices.removeValue(forKey: id)
+            if let next {
+                promoted(next)
+            } else if wasActive {
+                status = .waiting
             }
-            if wasActive { status = .waiting }
+            updateStandby()
         case .connecting, .ready:
             break
         }
     }
 
     private func handle(_ message: RemoteMessage, from id: ObjectIdentifier) {
-        if case .hello(let version, let deviceName) = message {
+        if case .hello(let version, let deviceID, let deviceName) = message {
+            // The TLS key already proves that the device is paired. The ID must be a paired ID too.
+            guard pairedDevices.contains(where: { $0.id == deviceID }) else {
+                channels[id]?.cancel()
+                return
+            }
+            devices[id] = (deviceID, String(deviceName.prefix(Self.maxDeviceNameLength)))
             switch gate.receivedHello(from: id, protocolVersion: version) {
             case .promote:
-                status = .connected(deviceName: String(deviceName.prefix(Self.maxDeviceNameLength)))
+                promoted(id)
+            case .standby:
+                channels[id]?.send(.inUse(byDeviceName: activeName ?? "another iPhone"))
+                updateStandby()
             case .reject:
                 channels[id]?.cancel()
             }
@@ -116,7 +180,7 @@ import Observation
         }
         guard gate.accepts(messageFrom: id) else { return }
         switch message {
-        case .hello, .ping:
+        case .hello, .ping, .welcome, .inUse, .released:
             break
         case .pointerDelta(let dx, let dy):
             injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
@@ -127,20 +191,25 @@ import Observation
         }
     }
 
+    private var activeName: String? {
+        gate.active.flatMap { devices[$0]?.name }
+    }
+
+    private func promoted(_ id: ObjectIdentifier) {
+        channels[id]?.send(.welcome(macName: macName))
+        status = .connected(deviceName: devices[id]?.name ?? "iPhone")
+        updateStandby()
+    }
+
+    private func updateStandby() {
+        standbyDevices = gate.standby.compactMap { id in
+            devices[id].map { StandbyDevice(id: $0.id, name: $0.name) }
+        }
+    }
+
     private func closeExpiredConnections() {
         for id in gate.expired(at: .now) {
             channels[id]?.cancel()
         }
-    }
-
-    /// Makes a new passcode after too many failed attempts, and restarts the listener with it.
-    private func rotatePasscode() {
-        passcode = RemoteService.makePasscode()
-        listener?.cancel()
-        listener = nil
-        for (id, channel) in channels where id != gate.active {
-            channel.cancel()
-        }
-        startListener()
     }
 }

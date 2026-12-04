@@ -38,6 +38,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBonjourServices:
           - _macremote._tcp
+          - _macremote-pair._tcp
     settings:
       base:
         PRODUCT_NAME: MacRemote
@@ -70,6 +71,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBonjourServices:
           - _macremote._tcp
+          - _macremote-pair._tcp
     settings:
       base:
         PRODUCT_NAME: MacRemote

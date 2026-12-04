@@ -8,6 +8,7 @@ struct MenuPanel: View {
     let server: RemoteServer
     @State private var isAccessGranted = AccessibilityAccess.isGranted
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -20,14 +21,36 @@ struct MenuPanel: View {
                 Text(statusText).foregroundStyle(Color.mr.text)
             }
 
+            if !server.standbyDevices.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    MRSectionLabel("waiting")
+                    ForEach(server.standbyDevices) { device in
+                        Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
+                            .buttonStyle(MRButtonStyle(.ghost))
+                    }
+                }
+            }
+
             VStack(alignment: .leading, spacing: 6) {
-                MRSectionLabel("passcode")
-                Text(spacedPasscode)
-                    .font(.mr(30, weight: .medium))
-                    .monospacedDigit()
-                    .tracking(5)
-                    .foregroundStyle(Color.mr.text)
-                    .textSelection(.enabled)
+                MRSectionLabel("paired devices")
+                if server.pairedDevices.isEmpty {
+                    Text("No iPhone is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
+                }
+                ForEach(server.pairedDevices) { device in
+                    HStack {
+                        Text(device.name).lineLimit(1)
+                        Spacer()
+                        Button("Remove") { server.removePairing(deviceID: device.id) }
+                            .buttonStyle(.plain)
+                            .mrLabelStyle()
+                            .foregroundStyle(Color.mr.danger)
+                    }
+                }
+                Button("Pair New iPhone…") {
+                    openWindow(id: PairingWindow.id)
+                    NSApplication.shared.activate()
+                }
+                .buttonStyle(MRButtonStyle(.primary))
             }
 
             if !isAccessGranted {
@@ -71,10 +94,6 @@ struct MenuPanel: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-    }
-
-    private var spacedPasscode: String {
-        "\(server.passcode.prefix(3)) \(server.passcode.suffix(3))"
     }
 
     private var statusText: String {

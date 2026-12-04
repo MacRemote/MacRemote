@@ -21,6 +21,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_macremote._tcp</string>
+		<string>_macremote-pair._tcp</string>
 	</array>
 </dict>
 </plist>

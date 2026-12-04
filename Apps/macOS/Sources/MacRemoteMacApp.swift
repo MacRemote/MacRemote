@@ -1,3 +1,4 @@
+import AppKit
 import MacRemoteDesign
 import MacRemoteKit
 import SwiftUI
@@ -5,6 +6,7 @@ import SwiftUI
 @main
 struct MacRemoteMacApp: App {
     @State private var server: RemoteServer
+    @State private var pairing: PairingService
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
 
     init() {
@@ -12,9 +14,15 @@ struct MacRemoteMacApp: App {
         // Apply the stored appearance before the first window shows. The menu bar label also applies it on change.
         AppearancePreference(stored: UserDefaults.standard.string(forKey: AppearancePreference.storageKey))
             .applyToApplication()
-        let server = RemoteServer(injector: InputInjector())
+        let macID = DeviceIdentity.id(key: "macID")
+        let macName = Host.current().localizedName ?? "Mac"
+        let server = RemoteServer(
+            injector: InputInjector(), store: KeychainPairingStore(), macID: macID, macName: macName)
         server.start()
+        let pairing = PairingService(macID: macID, macName: macName)
+        pairing.onPaired = { [weak server] record in server?.addPairing(record) }
         _server = State(initialValue: server)
+        _pairing = State(initialValue: pairing)
     }
 
     var body: some Scene {
@@ -27,5 +35,13 @@ struct MacRemoteMacApp: App {
                 .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
         }
         .menuBarExtraStyle(.window)
+
+        Window("Pair New iPhone", id: PairingWindow.id) {
+            PairingWindow(service: pairing, macName: server.macName)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }
