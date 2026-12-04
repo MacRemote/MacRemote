@@ -47,4 +47,12 @@ struct PresenterStateTests {
         #expect(state.tool == nil && !state.locked)
         #expect(state.sizeLevel(.spotlight) == 6)
     }
+
+    @Test func hugeResizeStepsDoNotOverflow() {
+        var state = PresenterState(sizeLevels: [.laser: 9, .spotlight: 0])
+        state.resize(.laser, steps: Int.max)
+        state.resize(.spotlight, steps: Int.min)
+        #expect(state.sizeLevel(.laser) == 9)
+        #expect(state.sizeLevel(.spotlight) == 0)
+    }
 }

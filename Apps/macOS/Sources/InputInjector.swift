@@ -9,6 +9,7 @@ import MacRemoteKit
     private static let rightArrowKey: CGKeyCode = 124
     private static let leftArrowKey: CGKeyCode = 123
     private static let bKey: CGKeyCode = 11
+    private static let maxScroll = 10_000.0
 
     private let source = CGEventSource(stateID: .hidSystemState)
     /// The part of the movement that is smaller than one point. It is added to the next movement,
@@ -49,18 +50,16 @@ import MacRemoteKit
             .post(tap: .cghidEventTap)
     }
 
-    /// Double clicks the left button at the current pointer location. The second click has click state 2, so apps
-    /// see a double click.
+    /// Makes the last left click a double click: one down and up pair with click state 2. The first tap of a double
+    /// tap already sent the first click (click state 1), like a real mouse.
     func doubleClick() {
         guard AccessibilityAccess.isGranted else { return }
         let location = currentLocation()
-        for clickState in [1, 2] {
-            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                let event = CGEvent(
-                    mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
-                event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
-                event?.post(tap: .cghidEventTap)
-            }
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(
+                mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 2)
+            event?.post(tap: .cghidEventTap)
         }
     }
 
@@ -77,8 +76,9 @@ import MacRemoteKit
 
     /// Scrolls by `dy` pixels. Positive `dy` scrolls the content down (shows what is further down).
     func scroll(dy: Double) {
-        guard AccessibilityAccess.isGranted else { return }
-        let wanted = dy + scrollRemainder
+        guard AccessibilityAccess.isGranted, dy.isFinite else { return }
+        // The value comes from the network. A very large value must not overflow the wheel value.
+        let wanted = min(max(dy, -Self.maxScroll), Self.maxScroll) + scrollRemainder
         let step = wanted.rounded(.towardZero)
         scrollRemainder = wanted - step
         guard step != 0 else { return }
@@ -95,8 +95,10 @@ import MacRemoteKit
         let location = currentLocation()
         let (down, up, cgButton) = Self.events(for: button)
         for type in [down, up] {
-            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)?
-                .post(tap: .cghidEventTap)
+            let event = CGEvent(
+                mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.post(tap: .cghidEventTap)
         }
     }
 
