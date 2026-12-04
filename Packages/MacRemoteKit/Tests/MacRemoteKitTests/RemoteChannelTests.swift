@@ -95,13 +95,13 @@ struct RemoteChannelTests {
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
-        client.send(.hello(protocolVersion: 3, deviceID: "phone", deviceName: "Test"))
+        client.send(.hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test"))
         client.send(.command(id: 1, .slide(.next)))
 
         #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
         #expect(
             server.received.withLock { $0 } == [
-                .hello(protocolVersion: 3, deviceID: "phone", deviceName: "Test"), .command(id: 1, .slide(.next)),
+                .hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test"), .command(id: 1, .slide(.next)),
             ]
         )
     }

@@ -22,6 +22,10 @@ public enum RemoteMessage: ChannelMessage {
     case tool(PresenterTool?, locked: Bool)
     /// iPhone to Mac: changes the size level of a tool by `steps` (negative is smaller).
     case resize(PresenterTool, steps: Int)
+    /// iPhone to Mac: presses (`down`) or releases a mouse button, for a drag in Air Mouse mode. No result.
+    case button(MouseButton, down: Bool)
+    /// iPhone to Mac: scrolls by `dy` points. Positive `dy` scrolls the content down. No result.
+    case scroll(dy: Double)
     /// Mac to iPhone: the result of a command. `failure` is `nil` when the command ran.
     case result(id: UInt32, failure: String?)
     /// A heartbeat. ``RemoteChannel`` sends and consumes it; it never reaches the app.
@@ -42,6 +46,8 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
     case blackScreen
     /// A mouse click at the current pointer location.
     case click(MouseButton)
+    /// A double click with the left button at the current pointer location.
+    case doubleClick
     /// Moves the pointer to the center of the overlay display.
     case recenter
 }
@@ -55,6 +61,7 @@ public enum PresenterTool: String, Codable, Sendable, CaseIterable {
 /// A mouse button.
 public enum MouseButton: String, Codable, Sendable {
     case left
+    case right
 }
 
 /// A slide change direction.

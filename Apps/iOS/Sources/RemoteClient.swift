@@ -120,7 +120,7 @@ import UIKit
             setStatus(.inUse(byDeviceName: "another iPhone"))
         case .result(let id, let failure):
             onResult?(id, failure)
-        case .hello, .pointerDelta, .ping, .mode, .command, .tool, .resize:
+        case .hello, .pointerDelta, .ping, .mode, .command, .tool, .resize, .button, .scroll:
             break
         }
     }

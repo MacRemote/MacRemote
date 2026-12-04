@@ -236,6 +236,9 @@ import Observation
         switch message {
         case .hello, .ping, .welcome, .inUse, .released, .result:
             break
+        case .button, .scroll:
+            // Air Mouse drag and scroll: part 5, task 3.
+            break
         case .mode(let mode):
             self.mode = mode
             // The overlay tool belongs to presenter mode.
@@ -272,6 +275,9 @@ import Observation
             return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
             injector.click(button)
+        case .doubleClick:
+            // Part 5, task 3.
+            break
         case .recenter:
             presenterState.recenter(in: tracker.overlayFrame)
         }

@@ -37,12 +37,10 @@ import MacRemoteKit
     func click(_ button: MouseButton) {
         guard AccessibilityAccess.isGranted else { return }
         let location = currentLocation()
-        switch button {
-        case .left:
-            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)?
-                    .post(tap: .cghidEventTap)
-            }
+        let (down, up, cgButton) = Self.events(for: button)
+        for type in [down, up] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)?
+                .post(tap: .cghidEventTap)
         }
     }
 
@@ -62,11 +60,8 @@ import MacRemoteKit
     func releaseAll() {
         let location = currentLocation()
         for button in pressedButtons {
-            let (type, cgButton): (CGEventType, CGMouseButton) =
-                switch button {
-                case .left: (.leftMouseUp, .left)
-                }
-            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)?
+            let (_, up, cgButton) = Self.events(for: button)
+            CGEvent(mouseEventSource: source, mouseType: up, mouseCursorPosition: location, mouseButton: cgButton)?
                 .post(tap: .cghidEventTap)
         }
         pressedButtons.removeAll()
@@ -98,6 +93,14 @@ import MacRemoteKit
     private func post(_ key: CGKeyCode, with send: (CGEvent) -> Void) {
         for isDown in [true, false] {
             if let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown) { send(event) }
+        }
+    }
+
+    /// The down and up event types and the button of a mouse button.
+    private static func events(for button: MouseButton) -> (down: CGEventType, up: CGEventType, button: CGMouseButton) {
+        switch button {
+        case .left: (.leftMouseDown, .leftMouseUp, .left)
+        case .right: (.rightMouseDown, .rightMouseUp, .right)
         }
     }
 
