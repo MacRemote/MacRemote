@@ -118,10 +118,16 @@ public struct PresenterGestureEngine: Sendable {
         self.thresholds = thresholds
     }
 
-    /// Starts a new engine with a tool that is already locked, for example after the app reset its gestures.
-    public mutating func restoreLock(_ tool: PresenterTool) {
-        lockedTool = tool
-        currentTool = tool
+    /// Forgets the touch in progress, for example when the app goes to the background or the connection drops.
+    ///
+    /// - Parameter keepingLock: true keeps a locked tool locked. Use false when the Mac hid the tool, for example
+    ///   after a new connection.
+    public mutating func reset(keepingLock: Bool) {
+        tracked = nil
+        phase = .idle
+        motionOn = false
+        if !keepingLock { lockedTool = nil }
+        currentTool = lockedTool
     }
 
     // MARK: Events
@@ -264,6 +270,17 @@ public struct PresenterGestureEngine: Sendable {
     private mutating func slideVertically(_ hold: inout Hold, to point: CGPoint) -> [GestureOutput] {
         guard lockedTool == nil, let tool = currentTool else { return [] }
         let up = hold.origin.y - point.y
+        // A slide up into the top edge zone locks the spotlight from either tool, so a thumb that lands near the
+        // top can always lock.
+        let inEdgeZone = point.y < surfaceSize.height * thresholds.edgeZone
+        if inEdgeZone, up > thresholds.slop {
+            lockedTool = .spotlight
+            currentTool = .spotlight
+            return [
+                .tool(.spotlight, locked: true), .haptic(.strong),
+                .hint(.toolMap(current: .spotlight, locked: true)),
+            ]
+        }
         switch tool {
         case .laser where up >= thresholds.toolDistance:
             currentTool = .spotlight
@@ -273,8 +290,7 @@ public struct PresenterGestureEngine: Sendable {
                 .hint(.toolMap(current: .spotlight, locked: false)),
             ]
         case .spotlight:
-            let inEdgeZone = point.y < surfaceSize.height * thresholds.edgeZone
-            if up >= thresholds.toolDistance || (inEdgeZone && up > thresholds.slop) {
+            if up >= thresholds.toolDistance {
                 lockedTool = .spotlight
                 return [
                     .tool(.spotlight, locked: true), .haptic(.strong),

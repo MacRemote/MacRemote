@@ -29,6 +29,14 @@ import UIKit
     private(set) var targetMacID: String?
     /// The control mode of the session screen.
     private(set) var mode: RemoteMode = .presenter
+    /// The time of the first slide command of the session, or `nil`. It stays during a reconnect and a mode change.
+    private(set) var sessionStart: Date?
+
+    /// True while the session screen shows.
+    var isSessionScreen: Bool {
+        if case .session = screen { return true }
+        return false
+    }
 
     let browser = MacBrowser()
     let client = RemoteClient()
@@ -89,6 +97,11 @@ import UIKit
         screen = .nearby
     }
 
+    /// Starts the session timer at the first slide command.
+    func slideSent() {
+        if sessionStart == nil { sessionStart = Date() }
+    }
+
     /// Changes the control mode and tells the Mac.
     func setMode(_ mode: RemoteMode) {
         self.mode = mode
@@ -133,6 +146,7 @@ import UIKit
     private func stopSession() {
         targetMacID = nil
         mode = .presenter
+        sessionStart = nil
         isReconnecting = false
         retryTask?.cancel()
         retryTask = nil

@@ -154,12 +154,29 @@ struct PresenterGestureEngineTests {
         #expect(d.engine.lockedTool == .spotlight)
     }
 
-    @Test func lockByEdgeZone() {
+    @Test func lockByEdgeZoneFromLaser() {
         var d = Driver()
         _ = d.hold(200, 100)
-        #expect(d.move(200, 40, at: 0.35).contains(.tool(.spotlight, locked: false)))
+        // 30 pt up ends inside the top 12 % (72 pt): the spotlight locks at once.
+        let outputs = d.move(200, 70, at: 0.35)
+        #expect(outputs.contains(.tool(.spotlight, locked: true)))
+        #expect(outputs.contains(.haptic(.strong)))
+        #expect(d.engine.lockedTool == .spotlight)
+    }
+
+    @Test func thumbInEdgeZoneLocksWithShortSlide() {
+        var d = Driver()
+        _ = d.hold(200, 40)
+        let outputs = d.move(200, 28, at: 0.35)
+        #expect(outputs.contains(.tool(.spotlight, locked: true)))
+    }
+
+    @Test func lockByEdgeZoneFromSpotlight() {
+        var d = Driver()
+        _ = d.hold(200, 140)
+        #expect(d.move(200, 80, at: 0.35).contains(.tool(.spotlight, locked: false)))
         // 12 pt more up, inside the top 12 % (72 pt) of the surface.
-        let outputs = d.move(200, 28, at: 0.40)
+        let outputs = d.move(200, 68, at: 0.40)
         #expect(outputs.contains(.tool(.spotlight, locked: true)))
         #expect(outputs.contains(.haptic(.strong)))
     }
@@ -283,11 +300,26 @@ struct PresenterGestureEngineTests {
         #expect(outputs.contains(.motion(false)))
     }
 
-    @Test func restoredLockUnlocksOnTap() {
+    @Test func resetWithoutLockForgetsTheLock() {
         var d = Driver()
-        d.engine.restoreLock(.spotlight)
+        d.lockSpotlight()
+        d.engine.reset(keepingLock: false)
+        #expect(d.engine.lockedTool == nil)
+        #expect(d.engine.surfaceSize == CGSize(width: 390, height: 600))
+        _ = d.down(200, 300, at: 1)
+        #expect(d.up(200, 300, at: 1.1) == [.slide(.next), .haptic(.tick)])
+    }
+
+    @Test func resetKeepingLockKeepsTheLock() {
+        var d = Driver()
+        d.lockSpotlight()
+        _ = d.down(200, 300, at: 1)
+        _ = d.tick(1.31)
+        d.engine.reset(keepingLock: true)
         #expect(d.engine.lockedTool == .spotlight)
-        _ = d.down(200, 300, at: 0)
-        #expect(d.up(200, 300, at: 0.1) == [.tool(nil, locked: false), .haptic(.tick)])
+        // The touch in progress is forgotten: its end has no effect.
+        #expect(d.up(200, 300, at: 1.5).isEmpty)
+        _ = d.down(200, 300, at: 2)
+        #expect(d.up(200, 300, at: 2.1) == [.tool(nil, locked: false), .haptic(.tick)])
     }
 }

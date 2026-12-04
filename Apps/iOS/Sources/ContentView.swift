@@ -21,6 +21,10 @@ struct ContentView: View {
             }
         }
         .environment(model)
+        .onChange(of: model.isSessionScreen, initial: true) { _, isSession in
+            // One owner for the idle timer: the screen stays awake on both session screens.
+            UIApplication.shared.isIdleTimerDisabled = isSession
+        }
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(isActive: phase == .active)
         }

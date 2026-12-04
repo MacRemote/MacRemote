@@ -70,12 +70,10 @@ struct PrototypeControlView: View {
             streamer.mapper.sensitivity = sensitivity
             streamer.start()
             self.streamer = streamer
-            UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
             streamer?.stop()
             streamer = nil
-            UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 

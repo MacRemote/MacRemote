@@ -18,8 +18,6 @@ import Observation
     private(set) var isLocked = false
     /// The failure text, or `nil`.
     private(set) var banner: String?
-    /// The time of the first slide command of the session, or `nil`.
-    private(set) var sessionStart: Date?
     /// The round trip of the last command that succeeded.
     private(set) var lastRoundTrip: Duration?
 
@@ -30,6 +28,8 @@ import Observation
     @ObservationIgnored private var streamer: MotionStreamer?
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
+    /// Called after each slide command, so that the session timer can start.
+    @ObservationIgnored var onSlide: (() -> Void)?
 
     init(client: RemoteClient) {
         self.client = client
@@ -48,7 +48,8 @@ import Observation
         expiryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.expiryInterval)
-                self?.expireCommands()
+                guard let self else { return }
+                self.expireCommands()
             }
         }
     }
@@ -63,7 +64,6 @@ import Observation
         expiryTask?.cancel()
         expiryTask = nil
         bannerTask?.cancel()
-        sessionStart = nil
     }
 
     func setSensitivity(_ sensitivity: Double) {
@@ -106,7 +106,7 @@ import Observation
         }
         let id = tracker.issue(at: .now)
         client.send(.command(id: id, command))
-        if case .slide = command, sessionStart == nil { sessionStart = Date() }
+        if case .slide = command { onSlide?() }
     }
 
     // MARK: Session events
@@ -120,9 +120,9 @@ import Observation
     /// The connection changed. After a drop, the Mac hides the tool, so the gestures start again from nothing.
     func connectionChanged(isConnected: Bool) {
         guard !isConnected else { return }
-        resetGestures()
         tool = nil
         isLocked = false
+        resetGestures()
         tracker = CommandTracker()
     }
 
@@ -155,15 +155,11 @@ import Observation
         client.send(.tool(nil, locked: false))
     }
 
-    /// Forgets the touch in progress. A locked tool stays locked.
+    /// Forgets the touch in progress. A tool that is locked now stays locked.
     private func resetGestures() {
         streamer?.end()
         hint = nil
-        let locked = isLocked ? tool : nil
-        var fresh = PresenterGestureEngine(thresholds: engine.thresholds)
-        fresh.surfaceSize = engine.surfaceSize
-        if let locked { fresh.restoreLock(locked) }
-        engine = fresh
+        engine.reset(keepingLock: isLocked && tool != nil)
     }
 
     private func received(id: UInt32, failure: String?) {

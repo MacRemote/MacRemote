@@ -25,14 +25,13 @@ struct PresenterView: View {
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .onAppear {
             let controller = PresenterController(client: model.client)
+            controller.onSlide = { [model] in model.slideSent() }
             controller.start(sensitivity: sensitivity)
             self.controller = controller
-            UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
             controller?.stop()
             controller = nil
-            UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: sensitivity) { _, value in controller?.setSensitivity(value) }
         .onChange(of: model.client.isConnected) { _, connected in
@@ -50,7 +49,7 @@ struct PresenterView: View {
             StatusDot(color: model.client.isConnected ? Color.mr.accent : Color.mr.text3)
             Text(model.sessionMacName).foregroundStyle(Color.mr.text).lineLimit(1)
             Spacer()
-            if let start = controller?.sessionStart {
+            if let start = model.sessionStart {
                 TimelineView(.periodic(from: start, by: 1)) { context in
                     Text(Self.elapsed(from: start, to: context.date))
                         .monospacedDigit()

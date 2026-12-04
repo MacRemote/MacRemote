@@ -16,6 +16,10 @@ struct PresenterSurface: UIViewRepresentable {
     func updateUIView(_ view: PresenterTouchView, context: Context) {
         view.controller = controller
     }
+
+    static func dismantleUIView(_ view: PresenterTouchView, coordinator: ()) {
+        view.stopTracking()
+    }
 }
 
 final class PresenterTouchView: UIView {
@@ -69,9 +73,15 @@ final class PresenterTouchView: UIView {
         updateDisplayLink()
     }
 
-    override func removeFromSuperview() {
+    /// A view that leaves the window may get no touch end. Stop the display link, so it does not run on.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopTracking() }
+    }
+
+    func stopTracking() {
+        activeTouches.removeAll()
         stopDisplayLink()
-        super.removeFromSuperview()
     }
 
     /// The display link runs only while a finger is down, to save battery.
