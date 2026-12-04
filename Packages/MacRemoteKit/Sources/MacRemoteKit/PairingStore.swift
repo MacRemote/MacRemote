@@ -1,0 +1,131 @@
+import CryptoKit
+import Foundation
+import Security
+import Synchronization
+
+/// A paired device and its session key.
+public struct PairingRecord: Codable, Sendable, Equatable, Identifiable {
+    /// The ID of the other device.
+    public let id: String
+    /// The name of the other device.
+    public var name: String
+    /// The raw bytes of the session key.
+    public let keyData: Data
+    public let pairedAt: Date
+
+    public init(id: String, name: String, key: SymmetricKey, pairedAt: Date) {
+        self.id = id
+        self.name = name
+        self.keyData = key.withUnsafeBytes { Data($0) }
+        self.pairedAt = pairedAt
+    }
+
+    public init(_ result: PairingResult, at date: Date = .now) {
+        self.init(id: result.peerID, name: result.peerName, key: result.key, pairedAt: date)
+    }
+
+    /// The session key.
+    public var key: SymmetricKey { SymmetricKey(data: keyData) }
+}
+
+/// Keeps the records of paired devices.
+public protocol PairingStore: Sendable {
+    /// All records, oldest first.
+    func all() -> [PairingRecord]
+    /// Adds a record, or replaces the record with the same ID.
+    func save(_ record: PairingRecord)
+    func remove(id: String)
+}
+
+extension PairingStore {
+    public func record(id: String) -> PairingRecord? {
+        all().first { $0.id == id }
+    }
+}
+
+/// A store in memory, for tests and previews.
+public final class MemoryPairingStore: PairingStore {
+    private let records = Mutex<[String: PairingRecord]>([:])
+
+    public init(_ initial: [PairingRecord] = []) {
+        records.withLock { dict in
+            for record in initial { dict[record.id] = record }
+        }
+    }
+
+    public func all() -> [PairingRecord] {
+        records.withLock { $0.values.sorted { $0.pairedAt < $1.pairedAt } }
+    }
+
+    public func save(_ record: PairingRecord) {
+        records.withLock { $0[record.id] = record }
+    }
+
+    public func remove(id: String) {
+        _ = records.withLock { $0.removeValue(forKey: id) }
+    }
+}
+
+/// A store in the Keychain. Each record is one generic password item: the account is the peer ID,
+/// and the data is the record as JSON. Items stay on this device.
+public final class KeychainPairingStore: PairingStore {
+    public static let defaultService = "me.shengtuo.macremote.pairing"
+
+    private let service: String
+
+    public init(service: String = defaultService) {
+        self.service = service
+    }
+
+    public func all() -> [PairingRecord] {
+        // The macOS file keychain cannot return the data of many items in one query (errSecParam).
+        // Thus list the accounts first, then read each item.
+        var query = baseQuery
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+            let items = result as? [[String: Any]]
+        else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+            .compactMap(read(account:))
+            .sorted { $0.pairedAt < $1.pairedAt }
+    }
+
+    private func read(account: String) -> PairingRecord? {
+        var query = baseQuery
+        query[kSecAttrAccount as String] = account
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(PairingRecord.self, from: data)
+    }
+
+    public func save(_ record: PairingRecord) {
+        remove(id: record.id)
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        var query = baseQuery
+        query[kSecAttrAccount as String] = record.id
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    public func remove(id: String) {
+        var query = baseQuery
+        query[kSecAttrAccount as String] = id
+        SecItemDelete(query as CFDictionary)
+    }
+
+    /// Removes all records of this store's service.
+    public func removeAll() {
+        SecItemDelete(baseQuery as CFDictionary)
+    }
+
+    private var baseQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+    }
+}
