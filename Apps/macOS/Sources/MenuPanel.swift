@@ -1,42 +1,68 @@
 import AppKit
+import MacRemoteDesign
+import MacRemoteKit
 import SwiftUI
 
 /// The content of the menu bar panel.
 struct MenuPanel: View {
     let server: RemoteServer
     @State private var isAccessGranted = AccessibilityAccess.isGranted
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(statusText, systemImage: statusSymbol)
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
+            Wordmark()
+                .frame(height: 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Passcode")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                StatusDot(color: statusColor)
+                Text(statusText).foregroundStyle(Color.mr.text)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                MRSectionLabel("passcode")
                 Text(spacedPasscode)
-                    .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                    .font(.mr(30, weight: .medium))
+                    .monospacedDigit()
+                    .tracking(5)
+                    .foregroundStyle(Color.mr.text)
                     .textSelection(.enabled)
             }
 
-            HStack {
-                Text("Accessibility access")
-                Spacer()
-                if isAccessGranted {
-                    Text("Granted").foregroundStyle(.green)
-                } else {
-                    Button("Grant…") { AccessibilityAccess.request() }
+            if !isAccessGranted {
+                HStack {
+                    Text("Accessibility access is off").font(.mrSmall).foregroundStyle(Color.mr.danger)
+                    Spacer()
+                    Button("Grant") { AccessibilityAccess.request() }
+                        .buttonStyle(MRButtonStyle(.primary))
+                        .fixedSize()
                 }
+                .padding(10)
+                .mrCard(cornerRadius: 9)
             }
 
-            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                MRSectionLabel("appearance")
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearancePreference.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Rectangle().fill(Color.mr.line).frame(height: 1)
 
             Button("Quit MacRemote") { NSApplication.shared.terminate(nil) }
+                .buttonStyle(MRButtonStyle(.ghost))
                 .keyboardShortcut("q")
         }
-        .padding()
-        .frame(width: 280)
+        .font(.mrBody)
+        .padding(16)
+        .frame(width: 300)
+        .background(Color.mr.background)
         .task {
             // Accessibility access changes in System Settings, so check it again while the panel is open.
             while !Task.isCancelled {
@@ -59,11 +85,11 @@ struct MenuPanel: View {
         }
     }
 
-    private var statusSymbol: String {
+    private var statusColor: Color {
         switch server.status {
-        case .connected: "iphone.radiowaves.left.and.right"
-        case .failed: "exclamationmark.triangle"
-        case .starting, .waiting: "iphone"
+        case .connected: Color.mr.accent
+        case .failed: Color.mr.danger
+        case .starting, .waiting: Color.mr.text3
         }
     }
 }
