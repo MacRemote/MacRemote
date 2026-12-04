@@ -1,0 +1,49 @@
+import CryptoKit
+import Foundation
+
+/// A message of the pairing exchange. See ``PairingInitiator`` and ``PairingResponder``.
+public enum PairingMessage: ChannelMessage {
+    /// iPhone to Mac: a pairing request with a commitment to the iPhone's key and nonce.
+    case request(deviceID: String, deviceName: String, commitment: Data)
+    /// Mac to iPhone: the Mac's identity, public key and nonce.
+    case challenge(macID: String, macName: String, publicKey: Data, nonce: Data)
+    /// iPhone to Mac: the iPhone's public key and nonce, which must agree with the commitment.
+    case reveal(publicKey: Data, nonce: Data)
+    /// Mac to iPhone: the user allowed the pairing. The confirmation proves that the Mac has the same key.
+    case accepted(confirmation: Data)
+    /// Mac to iPhone: the user did not allow the pairing, or the Mac cannot pair now.
+    case denied
+
+    public static var heartbeat: PairingMessage? { nil }
+}
+
+/// An error that ends a pairing.
+public enum PairingError: Error, Equatable, Sendable {
+    /// A message arrived at the wrong time.
+    case unexpectedMessage
+    /// The revealed key and nonce do not agree with the commitment.
+    case commitmentMismatch
+    /// A public key is not a valid X25519 key.
+    case badKey
+    /// The Mac did not allow the pairing.
+    case denied
+    /// The Mac's confirmation is not valid.
+    case badConfirmation
+}
+
+/// The result of a successful pairing, on one side.
+public struct PairingResult: Sendable, Equatable {
+    /// The ID of the other device.
+    public let peerID: String
+    /// The name of the other device.
+    public let peerName: String
+    /// The session key that both devices now have.
+    public let key: SymmetricKey
+    /// The code that both devices showed.
+    public let code: Int
+
+    public static func == (lhs: PairingResult, rhs: PairingResult) -> Bool {
+        lhs.peerID == rhs.peerID && lhs.peerName == rhs.peerName && lhs.code == rhs.code
+            && lhs.key.withUnsafeBytes { Data($0) } == rhs.key.withUnsafeBytes { Data($0) }
+    }
+}
