@@ -46,6 +46,12 @@ format:
 lint:
     xcrun swift format lint --strict --recursive Apps Packages
 
+# Render the app icon PNG files from the Laser ring mark.
+icons *preview:
+    xcrun swift run --package-path {{kit}} mr-icons \
+        Apps/iOS/Resources/Assets.xcassets/AppIcon.appiconset \
+        Apps/macOS/Resources/Assets.xcassets/AppIcon.appiconset {{preview}}
+
 # Remove generated and build files.
 clean:
     rm -rf {{project}} build {{kit}}/.build

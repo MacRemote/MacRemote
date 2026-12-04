@@ -151,8 +151,10 @@ public struct LaserRingMark: View {
             if filled {
                 context.fill(dot, with: .color(centerColor))
             } else {
-                let ring = MarkRenderer.dot(at: MarkGeometry.laserRingCenter, radius: centerRadius - lines.line / 2)
-                context.stroke(ring, with: .color(centerColor), lineWidth: lines.line)
+                // A thin, slightly larger ring, so that the hole stays visible at menu bar size.
+                let width = lines.line * 0.6
+                let ring = MarkRenderer.dot(at: MarkGeometry.laserRingCenter, radius: centerRadius + 1.5 - width / 2)
+                context.stroke(ring, with: .color(centerColor), lineWidth: width)
             }
         }
         .aspectRatio(1, contentMode: .fit)
