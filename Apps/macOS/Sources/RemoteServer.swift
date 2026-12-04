@@ -22,12 +22,18 @@ import Observation
     }
 
     private static let maxDeviceNameLength = 64
+    private static let sizeLevelsKey = "presenterSizeLevels"
+    static let accessibilityOffReason = "Accessibility access is off on the Mac."
 
     let macID: String
     let macName: String
     private(set) var status: Status = .starting
     private(set) var pairedDevices: [PairingRecord] = []
     private(set) var standbyDevices: [StandbyDevice] = []
+    /// The control mode of the active session.
+    private(set) var mode: RemoteMode = .presenter
+    /// The presenter tool state of the active session. The overlay draws it.
+    private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
     private let injector: InputInjector
     private let store: any PairingStore
@@ -170,6 +176,8 @@ import Observation
             if let next {
                 promoted(next)
             } else if wasActive {
+                // The session ended: the overlay tool must not stay on screen.
+                presenterState.reset()
                 status = .waiting
             }
             updateStandby()
@@ -211,17 +219,73 @@ import Observation
         }
         guard gate.accepts(messageFrom: id) else { return }
         switch message {
-        case .hello, .ping, .welcome, .inUse, .released, .result, .mode, .tool, .resize:
+        case .hello, .ping, .welcome, .inUse, .released, .result:
             break
+        case .mode(let mode):
+            self.mode = mode
+            // The overlay tool belongs to presenter mode.
+            if mode == .airMouse { presenterState.reset() }
         case .pointerDelta(let dx, let dy):
-            injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
-        case .command(_, let command):
-            switch command {
-            case .click(let button): injector.click(button)
-            case .slide(let direction): injector.pressSlideKey(direction)
-            case .blackScreen, .recenter: break
+            switch mode {
+            case .presenter:
+                presenterState.movePointer(dx: dx, dy: dy, in: injector.mainDisplayBounds())
+            case .airMouse:
+                injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
             }
+        case .command(let commandID, let command):
+            channels[id]?.send(.result(id: commandID, failure: run(command)))
+        case .tool(let tool, let locked):
+            presenterState.apply(tool: tool, locked: locked)
+        case .resize(let tool, let steps):
+            presenterState.resize(tool, steps: steps)
+            saveSizeLevels()
         }
+    }
+
+    /// Runs a command. Returns the reason when it cannot run.
+    private func run(_ command: RemoteCommand) -> String? {
+        guard AccessibilityAccess.isGranted else { return Self.accessibilityOffReason }
+        switch command {
+        case .slide(let direction):
+            injector.pressSlideKey(direction)
+        case .blackScreen:
+            injector.pressBlackScreenKey()
+        case .click(let button):
+            injector.click(button)
+        case .recenter:
+            presenterState.recenter(in: injector.mainDisplayBounds())
+        }
+        return nil
+    }
+
+    /// Sets the size level of a tool, for example from a preset in the menu panel.
+    func setSizeLevel(_ tool: PresenterTool, to level: Int) {
+        presenterState.setSizeLevel(tool, to: level)
+        saveSizeLevels()
+    }
+
+    private static func loadSizeLevels() -> [PresenterTool: Int] {
+        let stored = UserDefaults.standard.dictionary(forKey: sizeLevelsKey) as? [String: Int] ?? [:]
+        var levels: [PresenterTool: Int] = [:]
+        for (name, level) in stored {
+            if let tool = PresenterTool(rawValue: name) { levels[tool] = level }
+        }
+        return levels
+    }
+
+    private func saveSizeLevels() {
+        let levels = Dictionary(
+            uniqueKeysWithValues: PresenterTool.allCases.map {
+                ($0.rawValue, presenterState.sizeLevel($0))
+            })
+        UserDefaults.standard.set(levels, forKey: Self.sizeLevelsKey)
+    }
+
+    /// Starts a new controller: presenter mode, no tool, the pointer at the center.
+    private func resetSession() {
+        mode = .presenter
+        presenterState.reset()
+        presenterState.recenter(in: injector.mainDisplayBounds())
     }
 
     private var activeName: String? {
@@ -229,6 +293,7 @@ import Observation
     }
 
     private func promoted(_ id: ObjectIdentifier) {
+        resetSession()
         channels[id]?.send(.welcome(macName: macName))
         status = .connected(deviceName: devices[id]?.name ?? "iPhone")
         updateStandby()
