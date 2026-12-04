@@ -61,6 +61,15 @@ struct SettingsView: View {
                     HStack {
                         Text(record.name).foregroundStyle(Color.mr.text).lineLimit(1)
                         Spacer()
+                        if record.id == model.targetMacID {
+                            Button("Disconnect") {
+                                model.disconnect()
+                                dismiss()
+                            }
+                            .mrLabelStyle()
+                            .foregroundStyle(Color.mr.accent)
+                            .frame(minHeight: 44)
+                        }
                         Button("Forget") { model.forget(macID: record.id) }
                             .mrLabelStyle()
                             .foregroundStyle(Color.mr.danger)
