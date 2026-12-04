@@ -7,100 +7,232 @@ import SwiftUI
 struct MenuPanel: View {
     let server: RemoteServer
     @State private var isAccessGranted = AccessibilityAccess.isGranted
+    @State private var opensAtLogin = LoginItem.isEnabled
+    @State private var loginError: String?
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
+    @AppStorage(OverlayLookSettings.laserColorKey) private var laserColor = OverlayLookSettings.LaserColor.red
+    @AppStorage(OverlayLookSettings.dimLevelKey) private var dimLevel = OverlayLookSettings.defaultDimLevel
     @Environment(\.openWindow) private var openWindow
+
+    private var tracker: PresentationTracker { server.tracker }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Wordmark()
                 .frame(height: 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 8) {
-                StatusDot(color: statusColor)
-                Text(statusText).foregroundStyle(Color.mr.text)
-            }
-
-            if !server.standbyDevices.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    MRSectionLabel("waiting")
-                    ForEach(server.standbyDevices) { device in
-                        Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
-                            .buttonStyle(MRButtonStyle(.ghost))
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                MRSectionLabel("paired devices")
-                if server.pairedDevices.isEmpty {
-                    Text("No iPhone is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
-                }
-                ForEach(server.pairedDevices) { device in
-                    HStack {
-                        Text(device.name).lineLimit(1)
-                        Spacer()
-                        Button("Remove") { server.removePairing(deviceID: device.id) }
-                            .buttonStyle(.plain)
-                            .mrLabelStyle()
-                            .foregroundStyle(Color.mr.danger)
-                    }
-                }
-                Button("Pair New iPhone…") {
-                    openWindow(id: PairingWindow.id)
-                    NSApplication.shared.activate()
-                }
-                .buttonStyle(MRButtonStyle(.primary))
-            }
-
-            if !isAccessGranted {
-                HStack {
-                    Text("Accessibility access is off").font(.mrSmall).foregroundStyle(Color.mr.danger)
-                    Spacer()
-                    Button("Grant") { AccessibilityAccess.request() }
-                        .buttonStyle(MRButtonStyle(.primary))
-                        .fixedSize()
-                }
-                .padding(10)
-                .mrCard(cornerRadius: 9)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                MRSectionLabel("appearance")
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppearancePreference.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
-            }
-
-            Rectangle().fill(Color.mr.line).frame(height: 1)
-
+            statusSection
+            divider
+            targetSection
+            divider
+            lookSection
+            if !isAccessGranted { accessRow }
+            Text("Share the entire screen. A single shared window does not show the pointer.")
+                .font(.mrSmall)
+                .foregroundStyle(Color.mr.text3)
+                .fixedSize(horizontal: false, vertical: true)
+            divider
+            devicesSection
+            divider
+            settingsSection
             Button("Quit MacRemote") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(MRButtonStyle(.ghost))
                 .keyboardShortcut("q")
         }
         .font(.mrBody)
         .padding(16)
-        .frame(width: 300)
+        .frame(width: 320)
         .background(Color.mr.background)
         .task {
-            // Accessibility access changes in System Settings, so check it again while the panel is open.
+            // Accessibility access and the screens change outside the app, so read them again while the panel is open.
             while !Task.isCancelled {
                 isAccessGranted = AccessibilityAccess.isGranted
+                tracker.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    // MARK: Sections
+
+    private var statusSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                StatusDot(color: statusColor)
+                Text(statusText).foregroundStyle(Color.mr.text).lineLimit(2)
+            }
+            ForEach(server.standbyDevices) { device in
+                Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
+                    .buttonStyle(MRButtonStyle(.ghost))
+            }
+        }
+    }
+
+    private var targetSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row("Overlay display") {
+                Picker("Overlay display", selection: displayChoice) {
+                    Text("Auto (\(autoDisplayName))").tag(DisplayChoice.auto)
+                    ForEach(tracker.displays) { display in
+                        Text(display.name).tag(DisplayChoice.display(display.id))
+                    }
+                }
+            }
+            row("Slide target") {
+                Picker("Slide target", selection: targetChoice) {
+                    Text("Auto (\(autoTargetName))").tag(TargetChoice.auto)
+                    ForEach(targetApps) { app in
+                        Text(app.name).tag(TargetChoice.app(bundleID: app.bundleID))
+                    }
+                }
+            }
+        }
+    }
+
+    private var lookSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MRSectionLabel("pointer look")
+            row("Laser color") {
+                Picker("Laser color", selection: $laserColor) {
+                    ForEach(OverlayLookSettings.LaserColor.allCases) { color in
+                        Text(color.title).tag(color)
+                    }
+                }
+            }
+            row("Laser size") { sizePicker(.laser) }
+            row("Spotlight size") { sizePicker(.spotlight) }
+            row("Dim level") {
+                Picker("Dim level", selection: $dimLevel) {
+                    ForEach(OverlayLookSettings.dimLevels, id: \.self) { level in
+                        Text("\(Int((level * 100).rounded())) %").tag(level)
+                    }
+                }
+            }
+        }
+    }
+
+    private var accessRow: some View {
+        HStack {
+            Text("Accessibility access is off").font(.mrSmall).foregroundStyle(Color.mr.danger)
+            Spacer()
+            Button("Grant") { AccessibilityAccess.request() }
+                .buttonStyle(MRButtonStyle(.primary))
+                .fixedSize()
+        }
+        .padding(10)
+        .mrCard(cornerRadius: 9)
+    }
+
+    private var devicesSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MRSectionLabel("paired devices")
+            if server.pairedDevices.isEmpty {
+                Text("No iPhone is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
+            }
+            ForEach(server.pairedDevices) { device in
+                HStack {
+                    Text(device.name).lineLimit(1)
+                    Spacer()
+                    Button("Remove") { server.removePairing(deviceID: device.id) }
+                        .buttonStyle(.plain)
+                        .mrLabelStyle()
+                        .foregroundStyle(Color.mr.danger)
+                }
+            }
+            Button("Pair New iPhone…") {
+                openWindow(id: PairingWindow.id)
+                NSApplication.shared.activate()
+            }
+            .buttonStyle(MRButtonStyle(.primary))
+        }
+    }
+
+    private var settingsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Appearance", selection: $appearance) {
+                ForEach(AppearancePreference.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
+            Toggle("Open at Login", isOn: $opensAtLogin)
+                .onChange(of: opensAtLogin) { _, enabled in
+                    loginError = LoginItem.set(enabled)
+                    opensAtLogin = LoginItem.isEnabled
+                }
+            if let loginError {
+                Text(loginError).font(.mrSmall).foregroundStyle(Color.mr.danger)
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private var divider: some View {
+        Rectangle().fill(Color.mr.line).frame(height: 1)
+    }
+
+    private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack {
+            Text(title).font(.mrSmall).foregroundStyle(Color.mr.text2)
+            Spacer()
+            control()
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+        }
+    }
+
+    private func sizePicker(_ tool: PresenterTool) -> some View {
+        let level = server.presenterState.sizeLevel(tool)
+        let isPreset = OverlayGeometry.presets.contains { $0.level == level }
+        return Picker(
+            "\(tool) size",
+            selection: Binding(get: { level }, set: { server.setSizeLevel(tool, to: $0) })
+        ) {
+            ForEach(OverlayGeometry.presets, id: \.level) { preset in
+                Text(preset.name).tag(preset.level)
+            }
+            if !isPreset {
+                Text("Custom").tag(level)
+            }
+        }
+    }
+
+    private var displayChoice: Binding<DisplayChoice> {
+        Binding(get: { tracker.displayChoice }, set: { tracker.displayChoice = $0 })
+    }
+
+    private var targetChoice: Binding<TargetChoice> {
+        Binding(get: { tracker.targetChoice }, set: { tracker.targetChoice = $0 })
+    }
+
+    private var autoDisplayName: String {
+        guard tracker.displayChoice == .auto, let id = tracker.resolved?.displayID else { return "no display" }
+        return tracker.displays.first { $0.id == id }?.name ?? "no display"
+    }
+
+    private var autoTargetName: String {
+        guard tracker.targetChoice == .auto else { return "front app" }
+        return tracker.resolved?.app?.name ?? "front app"
+    }
+
+    /// The running apps, and the chosen app also when it does not run.
+    private var targetApps: [PresentationTracker.RunningApp] {
+        var apps = tracker.runningApps
+        if case .app(let bundleID) = tracker.targetChoice, !apps.contains(where: { $0.bundleID == bundleID }) {
+            apps.append(PresentationTracker.RunningApp(bundleID: bundleID, name: "\(bundleID) (not running)"))
+        }
+        return apps
     }
 
     private var statusText: String {
         switch server.status {
         case .starting: "Starting…"
         case .waiting: "Waiting for iPhone"
-        case .connected(let deviceName): "Connected to \(deviceName)"
+        case .connected(let deviceName): "\(deviceName) · \(server.mode == .presenter ? "Presenter" : "Air Mouse")"
         case .failed(let reason): "Error: \(reason)"
         }
     }

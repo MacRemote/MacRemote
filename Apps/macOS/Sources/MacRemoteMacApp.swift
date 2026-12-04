@@ -8,8 +8,6 @@ struct MacRemoteMacApp: App {
     @State private var server: RemoteServer
     @State private var pairing: PairingService
     @State private var overlay: OverlayController
-    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
-
     init() {
         MRFont.register()
         // Apply the stored appearance before the first window shows. The menu bar label also applies it on change.
@@ -35,10 +33,7 @@ struct MacRemoteMacApp: App {
         MenuBarExtra {
             MenuPanel(server: server)
         } label: {
-            // The label lives as long as the app, so it applies the appearance at start and on each change.
-            Image(nsImage: MenuBarIcon.image(connected: server.status.isConnected))
-                .onAppear { appearance.applyToApplication() }
-                .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
+            MenuBarLabel(server: server)
         }
         .menuBarExtraStyle(.window)
 
@@ -49,5 +44,33 @@ struct MacRemoteMacApp: App {
         .defaultPosition(.center)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+
+        Window("Set Up MacRemote", id: SetupWindow.id) {
+            SetupWindow()
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+    }
+}
+
+/// The menu bar icon. It lives as long as the app, so it applies the appearance at start and on each change,
+/// and it opens the setup checklist at launch when needed.
+private struct MenuBarLabel: View {
+    let server: RemoteServer
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(nsImage: MenuBarIcon.image(connected: server.status.isConnected))
+            .onAppear {
+                appearance.applyToApplication()
+                if SetupWindow.isNeeded {
+                    openWindow(id: SetupWindow.id)
+                    NSApplication.shared.activate()
+                }
+            }
+            .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
     }
 }
