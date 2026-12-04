@@ -1,18 +1,25 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var browser = MacBrowser()
-    @State private var client = RemoteClient()
+    @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if client.status == .connected {
-            PrototypeControlView(client: client)
-        } else {
-            ConnectView(browser: browser, client: client)
+        Group {
+            switch model.screen {
+            case .intro:
+                IntroView()
+            case .nearby:
+                NearbyView()
+            case .pairing(_, let macName):
+                PairingView(macName: macName)
+            case .session:
+                PrototypeControlView()
+            }
+        }
+        .environment(model)
+        .onChange(of: scenePhase) { _, phase in
+            model.scenePhaseChanged(isActive: phase == .active)
         }
     }
-}
-
-#Preview {
-    ContentView()
 }

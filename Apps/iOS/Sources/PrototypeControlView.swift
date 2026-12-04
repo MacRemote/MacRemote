@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The prototype control screen. It tests the motion feel. It is not the MVP gesture surface.
 struct PrototypeControlView: View {
-    let client: RemoteClient
+    @Environment(AppModel.self) private var model
     @State private var streamer: MotionStreamer?
     @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
     @State private var showsSettings = false
@@ -15,42 +15,39 @@ struct PrototypeControlView: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 8) {
-                StatusDot()
-                Text("Connected").foregroundStyle(Color.mr.text)
+                StatusDot(color: model.client.isConnected ? Color.mr.accent : Color.mr.text3)
+                Text(macName).foregroundStyle(Color.mr.text).lineLimit(1)
                 Spacer()
-                Button {
-                    showsSettings = true
-                } label: {
-                    Image(systemName: "gearshape").foregroundStyle(Color.mr.text2)
-                }
-                .accessibilityLabel("Settings")
+                SettingsButton { showsSettings = true }
             }
 
             HStack(spacing: 8) {
-                Button("Click") { client.send(.click(.left)) }
+                Button("Click") { model.client.send(.click(.left)) }
                     .buttonStyle(MRButtonStyle(.ghost))
-                Button("Disconnect") { client.disconnect() }
+                Button("Disconnect") { model.disconnect() }
                     .buttonStyle(MRButtonStyle(.danger))
             }
 
             surface
+                .allowsHitTesting(model.client.isConnected)
+                .overlay { blockingNotice }
 
             HStack(spacing: 8) {
                 Button {
-                    client.send(.slide(.previous))
+                    model.client.send(.slide(.previous))
                 } label: {
                     Label("Previous", systemImage: "chevron.left")
                 }
                 .buttonStyle(MRButtonStyle(.ghost))
                 Button {
-                    client.send(.slide(.next))
+                    model.client.send(.slide(.next))
                 } label: {
                     Label("Next", systemImage: "chevron.right")
                 }
                 .buttonStyle(MRButtonStyle(.primary))
             }
 
-            StatusStrip(["Link ●", "Prototype"])
+            StatusStrip([model.client.isConnected ? "Link ●" : "Link ○", "Prototype"])
         }
         .padding(16)
         .background(Color.mr.background.ignoresSafeArea())
@@ -59,12 +56,15 @@ struct PrototypeControlView: View {
         .onChange(of: isHolding) { _, holding in
             if holding { streamer?.begin() } else { streamer?.end() }
         }
+        .onChange(of: model.client.isConnected) { _, connected in
+            if !connected { streamer?.end() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { streamer?.end() }
         }
         .onAppear {
             let streamer = MotionStreamer { delta in
-                client.send(.pointerDelta(dx: delta.dx, dy: delta.dy))
+                model.client.send(.pointerDelta(dx: delta.dx, dy: delta.dy))
             }
             streamer.mapper.sensitivity = sensitivity
             streamer.start()
@@ -76,6 +76,33 @@ struct PrototypeControlView: View {
             streamer = nil
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+
+    private var macName: String {
+        if case .connected(let name) = model.client.status { return name }
+        return model.paired.first { $0.id == model.targetMacID }?.name ?? "Mac"
+    }
+
+    /// A notice over the surface while this iPhone cannot control the Mac.
+    @ViewBuilder private var blockingNotice: some View {
+        if case .inUse(let name) = model.client.status {
+            notice("\(macName) is in use by \(name).", showsProgress: false)
+        } else if model.isReconnecting || !model.client.isConnected {
+            notice("Reconnecting…", showsProgress: true)
+        }
+    }
+
+    private func notice(_ text: String, showsProgress: Bool) -> some View {
+        VStack(spacing: 14) {
+            if showsProgress { ProgressView() }
+            Text(text).multilineTextAlignment(.center).foregroundStyle(Color.mr.text)
+            Button("Cancel") { model.disconnect() }
+                .buttonStyle(MRButtonStyle(.ghost))
+                .frame(maxWidth: 160)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.mr.background2.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var surface: some View {

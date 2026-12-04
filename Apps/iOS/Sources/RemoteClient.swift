@@ -1,49 +1,71 @@
+import CryptoKit
 import MacRemoteKit
 import Network
 import Observation
 import UIKit
 
-/// The connection from the iPhone to one Mac.
+/// The session from the iPhone to one paired Mac.
 @MainActor @Observable final class RemoteClient {
     enum Status: Equatable {
         case idle
         case connecting
-        case connected
+        /// The iPhone controls the Mac.
+        case connected(macName: String)
+        /// Another iPhone controls the Mac. This iPhone waits on standby.
+        case inUse(byDeviceName: String)
         case failed(String)
+        /// The Mac refused the key. It removed the pairing.
+        case keyRejected
     }
 
     private static let connectTimeout: Duration = .seconds(10)
 
     private(set) var status: Status = .idle
+    /// The ID of the Mac of the current or last session.
+    private(set) var macID: String?
+    /// Called after each status change.
+    @ObservationIgnored var onStatusChange: ((Status) -> Void)?
+
     private var channel: RemoteChannel?
     private var timeoutTask: Task<Void, Never>?
 
-    /// Connects to `endpoint`. The passcode must be the one that the Mac shows.
-    func connect(to endpoint: NWEndpoint, passcode: String) {
-        disconnect()
+    var isConnected: Bool {
+        if case .connected = status { return true }
+        return false
+    }
+
+    /// Connects to a paired Mac with the pairing key.
+    func connect(to endpoint: NWEndpoint, macID: String, deviceID: String, key: SymmetricKey) {
+        end(with: nil)
+        self.macID = macID
         let channel = RemoteChannel(
-            connection: NWConnection(to: endpoint, using: RemoteService.parameters(passcode: passcode)))
+            connection: NWConnection(to: endpoint, using: RemoteService.clientParameters(deviceID: deviceID, key: key)))
         self.channel = channel
-        status = .connecting
+        setStatus(.connecting)
         channel.start(
             onState: { [weak self, weak channel] state in
                 onMain {
-                    guard let self, let channel else { return }
-                    self.channelChanged(channel, to: state)
+                    guard let self, let channel, channel === self.channel else { return }
+                    self.channelChanged(channel, to: state, deviceID: deviceID)
                 }
             },
-            onMessage: { _ in }
+            onMessage: { [weak self, weak channel] message in
+                onMain {
+                    guard let self, let channel, channel === self.channel else { return }
+                    self.handle(message)
+                }
+            }
         )
         timeoutTask = Task { [weak self] in
             try? await Task.sleep(for: Self.connectTimeout)
             guard !Task.isCancelled, let self, self.status == .connecting else { return }
-            self.end(with: .failed("Could not connect. Check the passcode and the network."))
+            self.end(with: .failed("Could not connect to the Mac."))
         }
     }
 
-    /// Sends a message. The client drops the message when it is not connected.
+    /// Sends a message. The client drops the message when it does not control the Mac.
     func send(_ message: RemoteMessage) {
-        guard status == .connected else { return }
+        guard isConnected else { return }
         channel?.send(message)
     }
 
@@ -51,28 +73,50 @@ import UIKit
         end(with: .idle)
     }
 
-    private func end(with newStatus: Status) {
+    private func end(with newStatus: Status?) {
         timeoutTask?.cancel()
         timeoutTask = nil
         let old = channel
         channel = nil
         old?.cancel()
-        status = newStatus
+        if let newStatus { setStatus(newStatus) }
     }
 
-    private func channelChanged(_ changed: RemoteChannel, to state: RemoteChannel.State) {
-        guard changed === channel else { return }
+    private func setStatus(_ newStatus: Status) {
+        status = newStatus
+        onStatusChange?(newStatus)
+    }
+
+    private func channelChanged(_ changed: RemoteChannel, to state: RemoteChannel.State, deviceID: String) {
         switch state {
         case .connecting:
             break
         case .ready:
-            timeoutTask?.cancel()
-            changed.send(.hello(protocolVersion: MacRemoteKit.protocolVersion, deviceName: UIDevice.current.name))
-            status = .connected
+            changed.send(
+                .hello(
+                    protocolVersion: MacRemoteKit.protocolVersion, deviceID: deviceID,
+                    deviceName: UIDevice.current.name))
+        case .rejected:
+            end(with: .keyRejected)
         case .failed(let reason):
             end(with: .failed(reason))
         case .cancelled:
             end(with: .failed("The Mac closed the connection."))
+        }
+    }
+
+    private func handle(_ message: RemoteMessage) {
+        switch message {
+        case .welcome(let macName):
+            timeoutTask?.cancel()
+            setStatus(.connected(macName: macName))
+        case .inUse(let name):
+            timeoutTask?.cancel()
+            setStatus(.inUse(byDeviceName: name))
+        case .released:
+            setStatus(.inUse(byDeviceName: "another iPhone"))
+        case .hello, .pointerDelta, .click, .slide, .ping:
+            break
         }
     }
 }

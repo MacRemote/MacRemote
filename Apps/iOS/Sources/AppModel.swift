@@ -1,0 +1,219 @@
+import Foundation
+import MacRemoteKit
+import Observation
+import UIKit
+
+/// Drives the iPhone app: the screens, pairing, the session, auto-connect and reconnection.
+@MainActor @Observable final class AppModel {
+    enum Screen: Equatable {
+        /// Why the app needs the local network. Only on first launch.
+        case intro
+        case nearby
+        case pairing(macID: String, macName: String)
+        /// The control screen. It stays while the app reconnects.
+        case session
+    }
+
+    private enum Key {
+        static let hasSeenIntro = "hasSeenIntro"
+        static let lastMacID = "lastMacID"
+    }
+
+    private(set) var screen: Screen
+    private(set) var paired: [PairingRecord]
+    /// A message for the Nearby Macs screen, for example after the Mac removed the pairing.
+    private(set) var notice: String?
+    /// True while the session dropped and the app tries to connect again.
+    private(set) var isReconnecting = false
+    /// The Mac that the user wants a session with. `nil` means no session.
+    private(set) var targetMacID: String?
+
+    let browser = MacBrowser()
+    let client = RemoteClient()
+    let pairing = PairingClient()
+    let deviceID: String
+
+    private let store: any PairingStore
+    private let defaults: UserDefaults
+    private var reconnect = ReconnectPolicy()
+    private var retryTask: Task<Void, Never>?
+    private var isActive = true
+    /// False after the user disconnects, until the user picks a Mac again.
+    private var autoConnect = true
+
+    init(store: any PairingStore = KeychainPairingStore(), defaults: UserDefaults = .standard) {
+        self.store = store
+        self.defaults = defaults
+        deviceID = DeviceIdentity.id(in: defaults)
+        paired = store.all()
+        screen = defaults.bool(forKey: Key.hasSeenIntro) ? .nearby : .intro
+        browser.onChange = { [weak self] in self?.browserChanged() }
+        client.onStatusChange = { [weak self] status in self?.clientChanged(status) }
+        pairing.onPaired = { [weak self] record in self?.didPair(record) }
+        if screen == .nearby { browser.start() }
+    }
+
+    // MARK: Actions
+
+    func finishIntro() {
+        defaults.set(true, forKey: Key.hasSeenIntro)
+        screen = .nearby
+        browser.start()
+    }
+
+    func isPaired(_ mac: NearbyMac) -> Bool {
+        paired.contains { $0.id == mac.id }
+    }
+
+    /// The user picked a Mac on the Nearby Macs screen.
+    func choose(_ mac: NearbyMac) {
+        notice = nil
+        autoConnect = true
+        if isPaired(mac) {
+            startSession(macID: mac.id)
+        } else {
+            screen = .pairing(macID: mac.id, macName: mac.name)
+            startPairingIfReady()
+        }
+    }
+
+    func retryPairing() {
+        startPairingIfReady()
+    }
+
+    func cancelPairing() {
+        pairing.cancel()
+        screen = .nearby
+    }
+
+    /// Ends the session. The app does not connect again by itself until the user picks a Mac.
+    func disconnect() {
+        autoConnect = false
+        stopSession()
+        client.disconnect()
+        screen = .nearby
+    }
+
+    func forget(macID: String) {
+        store.remove(id: macID)
+        paired = store.all()
+        if targetMacID == macID { disconnect() }
+    }
+
+    func scenePhaseChanged(isActive: Bool) {
+        self.isActive = isActive
+        if !isActive {
+            // No retries in the background.
+            retryTask?.cancel()
+            retryTask = nil
+        } else if targetMacID != nil, client.status != .connecting, !client.isConnected {
+            reconnect.reset()
+            attemptSession()
+        }
+    }
+
+    // MARK: Session
+
+    private func startSession(macID: String) {
+        targetMacID = macID
+        defaults.set(macID, forKey: Key.lastMacID)
+        reconnect.reset()
+        attemptSession()
+    }
+
+    private func stopSession() {
+        targetMacID = nil
+        isReconnecting = false
+        retryTask?.cancel()
+        retryTask = nil
+    }
+
+    private func attemptSession() {
+        retryTask?.cancel()
+        retryTask = nil
+        // If the Mac is not visible now, the browser starts the attempt when it appears.
+        guard let macID = targetMacID, let record = store.record(id: macID),
+            let endpoint = browser.mac(id: macID)?.sessionEndpoint
+        else { return }
+        client.connect(to: endpoint, macID: macID, deviceID: deviceID, key: record.key)
+    }
+
+    private func scheduleRetry() {
+        guard isActive, targetMacID != nil else { return }
+        let delay = reconnect.nextDelay()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.attemptSession()
+        }
+    }
+
+    private func clientChanged(_ status: RemoteClient.Status) {
+        switch status {
+        case .connected, .inUse:
+            screen = .session
+            isReconnecting = false
+            notice = nil
+            reconnect.reset()
+            pairing.cancel()
+        case .keyRejected:
+            if let macID = client.macID {
+                store.remove(id: macID)
+                paired = store.all()
+            }
+            stopSession()
+            screen = .nearby
+            notice = "This Mac removed the pairing. Pair again."
+        case .failed(let reason):
+            guard targetMacID != nil else { return }
+            if screen == .session {
+                isReconnecting = true
+            } else if case .pairing = screen {
+                // The pairing screen shows its own state.
+            } else {
+                notice = reason
+            }
+            scheduleRetry()
+        case .idle, .connecting:
+            break
+        }
+    }
+
+    // MARK: Pairing
+
+    private func startPairingIfReady() {
+        guard case .pairing(let macID, _) = screen else { return }
+        if let endpoint = browser.mac(id: macID)?.pairingEndpoint {
+            pairing.start(endpoint: endpoint, deviceID: deviceID, deviceName: UIDevice.current.name)
+        } else {
+            pairing.wait()
+        }
+    }
+
+    private func didPair(_ record: PairingRecord) {
+        store.save(record)
+        paired = store.all()
+        startSession(macID: record.id)
+    }
+
+    // MARK: Discovery
+
+    private func browserChanged() {
+        if case .pairing = screen, pairing.state == .waitingForMac {
+            startPairingIfReady()
+        }
+        let isBusy = client.status == .connecting || client.isConnected || retryTask != nil
+        if let targetMacID {
+            // The target Mac came back: try now instead of waiting for the next retry.
+            if !isBusy, browser.mac(id: targetMacID)?.sessionEndpoint != nil, client.status != .idle || isReconnecting {
+                attemptSession()
+            }
+        } else if autoConnect, screen == .nearby, !isBusy {
+            let nearbyPaired = browser.macs.filter { isPaired($0) && $0.sessionEndpoint != nil }
+            let last = defaults.string(forKey: Key.lastMacID)
+            if let mac = nearbyPaired.first(where: { $0.id == last }) ?? nearbyPaired.first {
+                startSession(macID: mac.id)
+            }
+        }
+    }
+}
