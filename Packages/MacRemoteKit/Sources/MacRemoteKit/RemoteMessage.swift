@@ -1,5 +1,7 @@
 /// A message between the iPhone and the Mac.
-public enum RemoteMessage: Codable, Equatable, Sendable {
+public enum RemoteMessage: ChannelMessage {
+    public static var heartbeat: RemoteMessage? { .ping }
+
     /// The first message of a session. The Mac ignores all other messages until it receives this one.
     case hello(protocolVersion: Int, deviceName: String)
     /// A relative pointer movement in screen points. Positive `dy` moves down.

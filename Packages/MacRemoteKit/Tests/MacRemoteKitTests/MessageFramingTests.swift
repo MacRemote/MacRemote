@@ -18,7 +18,7 @@ struct MessageFramingTests {
 
     @Test func roundTripsEveryCase() throws {
         for message in samples {
-            var decoder = MessageDecoder()
+            var decoder = MessageDecoder<RemoteMessage>()
             let decoded = try decoder.append(MessageFraming.encode(message))
             #expect(decoded == [message])
         }
@@ -28,7 +28,7 @@ struct MessageFramingTests {
         let first = RemoteMessage.pointerDelta(dx: 3, dy: 4)
         let second = RemoteMessage.slide(.next)
         let bytes = try MessageFraming.encode(first) + MessageFraming.encode(second)
-        var decoder = MessageDecoder()
+        var decoder = MessageDecoder<RemoteMessage>()
         var collected: [RemoteMessage] = []
         for byte in bytes {
             collected += try decoder.append(Data([byte]))
@@ -39,13 +39,13 @@ struct MessageFramingTests {
     @Test func decodesTwoFramesInOneChunk() throws {
         let first = RemoteMessage.click(.left)
         let second = RemoteMessage.slide(.previous)
-        var decoder = MessageDecoder()
+        var decoder = MessageDecoder<RemoteMessage>()
         let decoded = try decoder.append(MessageFraming.encode(first) + MessageFraming.encode(second))
         #expect(decoded == [first, second])
     }
 
     @Test func rejectsOversizedFrame() {
-        var decoder = MessageDecoder()
+        var decoder = MessageDecoder<RemoteMessage>()
         let length = MessageFraming.maxFrameLength + 1
         #expect(throws: FramingError.frameTooLarge(65537)) {
             try decoder.append(header(length))
@@ -53,7 +53,7 @@ struct MessageFramingTests {
     }
 
     @Test func rejectsMalformedJSON() {
-        var decoder = MessageDecoder()
+        var decoder = MessageDecoder<RemoteMessage>()
         let body = Data("not json".utf8)
         #expect(throws: FramingError.malformed) {
             try decoder.append(header(body.count) + body)
