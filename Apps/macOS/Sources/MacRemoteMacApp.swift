@@ -17,7 +17,8 @@ struct MacRemoteMacApp: App {
         let macID = DeviceIdentity.id(key: "macID")
         let macName = Host.current().localizedName ?? "Mac"
         let server = RemoteServer(
-            injector: InputInjector(), store: KeychainPairingStore(), macID: macID, macName: macName)
+            injector: InputInjector(), tracker: PresentationTracker(), store: KeychainPairingStore(), macID: macID,
+            macName: macName)
         server.start()
         let pairing = PairingService(macID: macID, macName: macName)
         pairing.onPaired = { [weak server] record in server?.addPairing(record) }
