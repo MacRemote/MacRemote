@@ -9,6 +9,9 @@ struct MacRemoteMacApp: App {
 
     init() {
         MRFont.register()
+        // Apply the stored appearance before the first window shows. The menu bar label also applies it on change.
+        AppearancePreference(stored: UserDefaults.standard.string(forKey: AppearancePreference.storageKey))
+            .applyToApplication()
         let server = RemoteServer(injector: InputInjector())
         server.start()
         _server = State(initialValue: server)

@@ -1,3 +1,4 @@
+import MacRemoteKit
 import SwiftUI
 
 /// The button style of both apps: uppercase label text on a rounded fill.
@@ -56,8 +57,12 @@ extension View {
     }
 }
 
-/// A section label, for example `// PAIR WITH`.
+/// A section label, for example `// PAIR WITH`. The text uses the accent, not the quiet step, because the quiet step
+/// is too faint for small text on the light background.
 public struct MRSectionLabel: View {
+    /// The token of the label text.
+    static let textToken: KeyPath<ThemeColors, RGB> = \.accent
+
     private let text: String
 
     public init(_ text: String) {
@@ -67,7 +72,7 @@ public struct MRSectionLabel: View {
     public var body: some View {
         Text("// \(text)")
             .mrLabelStyle()
-            .foregroundStyle(Color.mr.accentQuiet)
+            .foregroundStyle(Color.mr.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isHeader)

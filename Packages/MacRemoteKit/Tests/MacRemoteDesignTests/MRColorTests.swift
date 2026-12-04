@@ -43,3 +43,9 @@ import Testing
         #expect(AppearancePreference.auto.nsAppearance == nil)
     }
 #endif
+
+@Test(arguments: [ThemeColors.dark, ThemeColors.light])
+func sectionLabelTextIsReadable(theme: ThemeColors) {
+    // Section labels are 10-point text, so they need the 4.5:1 contrast of small text.
+    #expect(contrastRatio(theme[keyPath: MRSectionLabel.textToken], theme.background) >= 4.5)
+}

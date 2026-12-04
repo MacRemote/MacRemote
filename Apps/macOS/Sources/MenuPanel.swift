@@ -51,6 +51,7 @@ struct MenuPanel: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
             }
 
             Rectangle().fill(Color.mr.line).frame(height: 1)
