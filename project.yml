@@ -27,6 +27,8 @@ targets:
   MacRemote-iOS:
     type: application
     platform: iOS
+    # Generate a shared scheme, so the justfile recipes do not depend on Xcode user data.
+    scheme: {}
     sources:
       - Apps/iOS
     info:
@@ -54,6 +56,8 @@ targets:
   MacRemote-macOS:
     type: application
     platform: macOS
+    # Generate a shared scheme, so the justfile recipes do not depend on Xcode user data.
+    scheme: {}
     sources:
       - Apps/macOS
     info:

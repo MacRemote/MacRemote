@@ -1,0 +1,51 @@
+# The pull request body must follow .github/pull_request_template.md: each of
+# the sections Problem, Changes, and Test must have text. Comments do not
+# count. Pull requests from bots pass.
+name: PR Body
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  pr-body:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        run: |
+          # pr-body:begin
+          if [[ "$PR_AUTHOR_TYPE" == Bot || "$PR_AUTHOR" == *"[bot]" ]]; then
+            echo "The author is a bot: no check."
+            exit 0
+          fi
+          body="$(printf '%s\n' "$PR_BODY" | tr -d '\r' | perl -0pe 's/<!--.*?-->//gs')"
+          status=0
+          for section in Problem Changes Test; do
+            text="$(awk -v want="$section" '
+              /^##?[[:space:]]/ {
+                heading = $0
+                sub(/^#+[[:space:]]+/, "", heading)
+                sub(/[[:space:]]+$/, "", heading)
+                inside = (tolower(heading) == tolower(want))
+                if (inside) found = 1
+                next
+              }
+              inside { print }
+              END { if (!found) print "__missing__" }
+            ' <<<"$body")"
+            if [[ "$text" == *__missing__* ]]; then
+              echo "::error::The PR body has no '## $section' section. Use the PR template."
+              status=1
+            elif [[ -z "${text//[[:space:]]/}" ]]; then
+              echo "::error::The '## $section' section is empty. Write one or two short sentences."
+              status=1
+            fi
+          done
+          exit "$status"
+          # pr-body:end

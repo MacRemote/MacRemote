@@ -28,6 +28,11 @@ struct MotionMapperTests {
         #expect(MotionMapper(sensitivity: 1).gain == 3000)
     }
 
+    @Test func defaultSensitivityIsSixtyPercent() {
+        #expect(MotionMapper.defaultSensitivity == 0.6)
+        #expect(MotionMapper().sensitivity == MotionMapper.defaultSensitivity)
+    }
+
     @Test func rollIsIgnored() {
         let delta = MotionMapper().delta(for: RotationRate(x: 0, y: 5, z: 0), interval: 0.01)
         #expect(delta == PointerDelta(dx: 0, dy: 0))

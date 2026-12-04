@@ -1,10 +1,11 @@
+import MacRemoteKit
 import SwiftUI
 
 /// The prototype control screen. It tests the motion feel. It is not the MVP gesture surface.
 struct PrototypeControlView: View {
     let client: RemoteClient
     @State private var streamer: MotionStreamer?
-    @State private var sensitivity = 0.5
+    @State private var sensitivity = MotionMapper.defaultSensitivity
     // Resets to false also when the system cancels the gesture (Control Center, a call, the lock button).
     @GestureState private var isHolding = false
     @Environment(\.scenePhase) private var scenePhase

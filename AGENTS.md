@@ -73,8 +73,9 @@ Follow these rules. A rule that names a skill has more detail in that skill.
   short sentences when necessary. Git hooks (pre-commit) check each commit
   message and each pushed branch name. Do not skip them with `--no-verify`.
 - Branch names use Conventional Branch, for example `feat/add-parser`.
-- A PR title uses Conventional Commits. Keep the PR body short and simple. Do
-  not repeat the technical detail of the diff.
+- A PR title uses Conventional Commits. The PR body follows the PR template:
+  Problem, Changes, and Test, each short. Do not repeat the technical detail of
+  the diff. CI checks the title and the body.
 - Merge only with squash merge. The squash commit uses the PR title, so the
   title must be a valid Conventional Commit.
 - Releases use release-please. Rust projects also use cargo-dist. Do not
