@@ -1,0 +1,50 @@
+import CoreGraphics
+import Testing
+
+@testable import MacRemoteKit
+
+struct PresenterStateTests {
+    private let bounds = CGRect(x: 100, y: 0, width: 1000, height: 600)
+
+    @Test func defaultLevelIsFour() {
+        let state = PresenterState()
+        #expect(state.sizeLevel(.laser) == 4)
+        #expect(state.sizeLevel(.spotlight) == 4)
+        #expect(state.tool == nil && !state.locked)
+    }
+
+    @Test func resizeClamps() {
+        var state = PresenterState()
+        state.resize(.laser, steps: 20)
+        state.resize(.spotlight, steps: -20)
+        #expect(state.sizeLevel(.laser) == 9)
+        #expect(state.sizeLevel(.spotlight) == 0)
+    }
+
+    @Test func storedLevelsAreClamped() {
+        let state = PresenterState(sizeLevels: [.laser: 12])
+        #expect(state.sizeLevel(.laser) == 9)
+    }
+
+    @Test func pointerClampsToBounds() {
+        var state = PresenterState()
+        state.recenter(in: bounds)
+        state.movePointer(dx: -5000, dy: 5000, in: bounds)
+        #expect(state.pointer == CGPoint(x: 100, y: 600))
+    }
+
+    @Test func recenterIsTheCenter() {
+        var state = PresenterState()
+        state.recenter(in: bounds)
+        #expect(state.pointer == CGPoint(x: 600, y: 300))
+    }
+
+    @Test func resetHidesToolAndKeepsSizes() {
+        var state = PresenterState()
+        state.apply(tool: .spotlight, locked: true)
+        state.resize(.spotlight, steps: 2)
+        state.reset()
+        #expect(state.tool == nil && !state.locked)
+        #expect(state.sizeLevel(.spotlight) == 6)
+    }
+}
