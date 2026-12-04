@@ -7,6 +7,7 @@ import SwiftUI
 struct MacRemoteMacApp: App {
     @State private var server: RemoteServer
     @State private var pairing: PairingService
+    @State private var overlay: OverlayController
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
 
     init() {
@@ -22,6 +23,10 @@ struct MacRemoteMacApp: App {
         server.start()
         let pairing = PairingService(macID: macID, macName: macName)
         pairing.onPaired = { [weak server] record in server?.addPairing(record) }
+        let overlay = OverlayController(server: server)
+        // Open the panels after the app finished its launch, when the screens are known.
+        Task { @MainActor in overlay.start() }
+        _overlay = State(initialValue: overlay)
         _server = State(initialValue: server)
         _pairing = State(initialValue: pairing)
     }
