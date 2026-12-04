@@ -145,6 +145,14 @@ import Observation
                 haptics.play(haptic)
             case .hint(let hint):
                 self.hint = hint
+            case .click(let button):
+                send(.click(button))
+            case .doubleClick:
+                send(.doubleClick)
+            case .button(let button, let down):
+                client.send(.button(button, down: down))
+            case .scroll(let dy):
+                client.send(.scroll(dy: dy))
             }
         }
     }
