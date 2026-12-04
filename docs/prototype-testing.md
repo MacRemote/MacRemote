@@ -80,3 +80,15 @@ Do each test. Write the result in the results table.
 | | | | 9 | | |
 | 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 10 | Pass | 50 % is too slow. 60 % is good. The default is now 60 %. |
 | 2026-12-03 | iPhone 15 Pro | MacBook Air (M4), macOS 26.6.2 | 11 | Fail | After a click on the Zoom toolbar, **Next** and **Previous** go to Zoom. The slides do not change. The MVP must send slide keys to the slides app. |
+
+### Other observations
+
+2026-12-03, iPhone 15 Pro and MacBook Air (M4):
+
+- The macOS "shake to locate" feature does not enlarge the pointer when the iPhone moves it fast. macOS applies it only to a real mouse or trackpad.
+- After pairing, the Mac panel continues to show the passcode.
+- The Accessibility row stays in the Mac panel after access is granted.
+- Typing the passcode on the iPhone is not comfortable.
+- The UI looks like a default iOS and macOS app. It has no identity of its own.
+
+The MVP design covers these items: code comparison instead of a typed passcode, a Mac panel without a passcode, an Accessibility row only when access is missing, the **Recenter** button, and a new visual design.
