@@ -64,6 +64,9 @@ private final class StateLog: Sendable {
 
     func append(_ state: RemoteChannel.State) { states.withLock { $0.append(state) } }
     func contains(_ state: RemoteChannel.State) -> Bool { states.withLock { $0.contains(state) } }
+    func containsRejection() -> Bool {
+        states.withLock { $0.contains { if case .rejected = $0 { true } else { false } } }
+    }
     func containsFailure() -> Bool {
         states.withLock { $0.contains { if case .failed = $0 { true } else { false } } }
     }
@@ -111,7 +114,7 @@ struct RemoteChannelTests {
         defer { client.cancel() }
 
         client.send(.click(.left))
-        _ = await waitUntil(timeout: .seconds(3)) { false }
+        #expect(await waitUntil(timeout: .seconds(3)) { states.containsRejection() })
 
         #expect(server.received.withLock { $0.isEmpty })
         #expect(!states.contains(.ready))

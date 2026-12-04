@@ -102,8 +102,10 @@ import Observation
             onState: { [weak self, weak incoming] state in
                 Self.onMain {
                     guard let self, let incoming, incoming === self.channel else { return }
-                    if case .failed = state { self.fail("The iPhone closed the connection.") }
-                    if case .cancelled = state { self.fail("The iPhone closed the connection.") }
+                    switch state {
+                    case .failed, .rejected, .cancelled: self.fail("The iPhone closed the connection.")
+                    case .connecting, .ready: break
+                    }
                 }
             },
             onMessage: { [weak self, weak incoming] message in

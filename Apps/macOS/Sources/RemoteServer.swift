@@ -143,7 +143,7 @@ import Observation
 
     private func channelChanged(_ id: ObjectIdentifier, to state: RemoteChannel.State) {
         switch state {
-        case .failed, .cancelled:
+        case .failed, .rejected, .cancelled:
             guard channels.removeValue(forKey: id) != nil else { return }
             let wasActive = gate.active == id
             let next = gate.closed(id)

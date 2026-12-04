@@ -33,6 +33,8 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
     public enum State: Equatable, Sendable {
         case connecting
         case ready
+        /// The peer refused the TLS handshake before the session was ready: the key is wrong or unknown.
+        case rejected(String)
         case failed(String)
         case cancelled
     }
@@ -66,6 +68,9 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
                 // After the session was ready, a wait means the link is gone. Stale input must not arrive later.
                 if isReady {
                     fail("The connection was lost: \(error.localizedDescription)", onState: onState)
+                } else if case .tls = error {
+                    // A TLS error before the session is ready does not go away with a retry.
+                    reject(error.localizedDescription, onState: onState)
                 } else {
                     onState(.connecting)
                 }
@@ -75,7 +80,11 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
                 startHeartbeat(heartbeat, onState: onState)
                 onState(.ready)
             case .failed(let error):
-                fail(error.localizedDescription, onState: onState)
+                if !isReady, case .tls = error {
+                    reject(error.localizedDescription, onState: onState)
+                } else {
+                    fail(error.localizedDescription, onState: onState)
+                }
             case .cancelled:
                 stopHeartbeat()
                 if !hasFailed { onState(.cancelled) }
@@ -147,6 +156,14 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
         let (seconds, attoseconds) = duration.components
         return .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
+    }
+
+    private func reject(_ reason: String, onState: @Sendable (State) -> Void) {
+        guard !hasFailed else { return }
+        hasFailed = true
+        stopHeartbeat()
+        onState(.rejected(reason))
+        connection.forceCancel()
     }
 
     private func fail(_ reason: String, onState: @Sendable (State) -> Void) {
