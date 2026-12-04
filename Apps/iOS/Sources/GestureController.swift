@@ -2,11 +2,12 @@ import Foundation
 import MacRemoteKit
 import Observation
 
-/// Runs the presenter gestures: it feeds touches to the gesture engine and carries out its outputs.
+/// Runs the gestures of the session screen: it feeds touches to the gesture engine of the current mode (presenter
+/// or Air Mouse) and carries out its outputs.
 ///
 /// Outputs become messages to the Mac, pointer motion, haptics and hints. Commands wait for their result from
 /// the Mac. A failure or a missing result plays the failure haptic and shows a banner.
-@MainActor @Observable final class PresenterController {
+@MainActor @Observable final class GestureController {
     private static let bannerDuration: Duration = .seconds(4)
     private static let expiryInterval: Duration = .milliseconds(250)
 
@@ -20,9 +21,14 @@ import Observation
     private(set) var banner: String?
     /// The round trip of the last command that succeeded.
     private(set) var lastRoundTrip: Duration?
+    /// The control mode. It selects the gesture engine.
+    private(set) var mode: RemoteMode
+    /// Air Mouse: true when the next tap is a right click.
+    private(set) var rightClickArmed = false
 
     @ObservationIgnored private let client: RemoteClient
     @ObservationIgnored private var engine = PresenterGestureEngine()
+    @ObservationIgnored private var airEngine = AirMouseGestureEngine()
     @ObservationIgnored private var tracker = CommandTracker()
     @ObservationIgnored private let haptics = Haptics()
     @ObservationIgnored private var streamer: MotionStreamer?
@@ -31,8 +37,9 @@ import Observation
     /// Called after each slide command, so that the session timer can start.
     @ObservationIgnored var onSlide: (() -> Void)?
 
-    init(client: RemoteClient) {
+    init(client: RemoteClient, mode: RemoteMode) {
         self.client = client
+        self.mode = mode
     }
 
     /// Starts motion updates, result handling and the expiry timer. Call it when the screen appears.
@@ -77,23 +84,61 @@ import Observation
     }
 
     func began(_ touch: Int, at point: CGPoint, radius: CGFloat, time: TimeInterval) {
-        handle(engine.began(touch, at: point, radius: radius, time: time))
+        switch mode {
+        case .presenter: handle(engine.began(touch, at: point, radius: radius, time: time))
+        case .airMouse: handle(airEngine.began(touch, at: point, radius: radius, time: time))
+        }
     }
 
     func moved(_ touch: Int, at point: CGPoint, time: TimeInterval) {
-        handle(engine.moved(touch, at: point, time: time))
+        switch mode {
+        case .presenter: handle(engine.moved(touch, at: point, time: time))
+        case .airMouse: handle(airEngine.moved(touch, at: point, time: time))
+        }
     }
 
     func ended(_ touch: Int, at point: CGPoint, time: TimeInterval) {
-        handle(engine.ended(touch, at: point, time: time))
+        switch mode {
+        case .presenter: handle(engine.ended(touch, at: point, time: time))
+        case .airMouse: handle(airEngine.ended(touch, at: point, time: time))
+        }
     }
 
     func cancelled(_ touch: Int, time: TimeInterval) {
-        handle(engine.cancelled(touch, time: time))
+        switch mode {
+        case .presenter: handle(engine.cancelled(touch, time: time))
+        case .airMouse: handle(airEngine.cancelled(touch, time: time))
+        }
     }
 
     func tick(time: TimeInterval) {
-        handle(engine.tick(time: time))
+        switch mode {
+        case .presenter: handle(engine.tick(time: time))
+        case .airMouse: handle(airEngine.tick(time: time))
+        }
+    }
+
+    // MARK: Modes
+
+    /// Changes the gesture engine. Call it before the mode message goes to the Mac, so that a drag releases its
+    /// button in the old mode. The Mac hides the presenter tool in Air Mouse mode.
+    func setMode(_ mode: RemoteMode) {
+        guard mode != self.mode else { return }
+        resetGestures()
+        if self.mode == .presenter {
+            engine.reset(keepingLock: false)
+            tool = nil
+            isLocked = false
+        }
+        airEngine.rightClickArmed = false
+        rightClickArmed = false
+        self.mode = mode
+    }
+
+    /// Air Mouse: makes the next tap a right click, or cancels that.
+    func toggleRightClick() {
+        airEngine.rightClickArmed.toggle()
+        rightClickArmed = airEngine.rightClickArmed
     }
 
     // MARK: Commands
@@ -129,6 +174,10 @@ import Observation
     // MARK: Private
 
     private func handle(_ outputs: [GestureOutput]) {
+        guard !outputs.isEmpty else { return }
+        defer {
+            if rightClickArmed != airEngine.rightClickArmed { rightClickArmed = airEngine.rightClickArmed }
+        }
         for output in outputs {
             switch output {
             case .slide(let direction):
@@ -163,11 +212,12 @@ import Observation
         client.send(.tool(nil, locked: false))
     }
 
-    /// Forgets the touch in progress. A tool that is locked now stays locked.
+    /// Forgets the touch in progress. A tool that is locked now stays locked. A drag releases its button.
     private func resetGestures() {
         streamer?.end()
         hint = nil
         engine.reset(keepingLock: isLocked && tool != nil)
+        handle(airEngine.reset())
     }
 
     private func received(id: UInt32, failure: String?) {

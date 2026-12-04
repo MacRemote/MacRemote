@@ -2,13 +2,17 @@ import MacRemoteDesign
 import MacRemoteKit
 import SwiftUI
 
-/// The presenter screen: tap for the next slide, swipe to change slides, hold for the laser, slide up for the
-/// spotlight and the lock, slide sideways to resize.
-struct PresenterView: View {
+/// The session screen, in one of two modes.
+///
+/// - Presenter: tap for the next slide, swipe to change slides, hold for the laser, slide up for the spotlight and
+///   the lock, slide sideways to resize.
+/// - Air Mouse: hold to move the cursor, tap to click, double-tap to double click, hold and slide up or down to
+///   scroll, double-tap and hold to drag.
+struct SessionView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
-    @State private var controller: PresenterController?
+    @State private var controller: GestureController?
     @State private var showsSettings = false
 
     var body: some View {
@@ -18,13 +22,13 @@ struct PresenterView: View {
             surface
                 .allowsHitTesting(model.client.isConnected)
                 .overlay { SessionNotice(macName: model.sessionMacName) }
-            StatusStrip([linkText, "Presenter"])
+            StatusStrip([linkText, model.mode == .presenter ? "Presenter" : "Air Mouse"])
         }
         .padding(16)
         .background(Color.mr.background.ignoresSafeArea())
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .onAppear {
-            let controller = PresenterController(client: model.client)
+            let controller = GestureController(client: model.client, mode: model.mode)
             controller.onSlide = { [model] in model.slideSent() }
             controller.start(sensitivity: sensitivity)
             self.controller = controller
@@ -60,15 +64,29 @@ struct PresenterView: View {
         }
     }
 
-    private var topRow: some View {
+    @ViewBuilder private var topRow: some View {
         HStack(spacing: 8) {
             Button("Recenter") { controller?.send(.recenter) }
                 .buttonStyle(MRButtonStyle(.ghost))
-            Button("Black") { controller?.send(.blackScreen) }
-                .buttonStyle(MRButtonStyle(.ghost))
-            Button("Air Mouse") { model.setMode(.airMouse) }
-                .buttonStyle(MRButtonStyle(.ghost))
+            switch model.mode {
+            case .presenter:
+                Button("Black") { controller?.send(.blackScreen) }
+                    .buttonStyle(MRButtonStyle(.ghost))
+                Button("Air Mouse") { switchMode(to: .airMouse) }
+                    .buttonStyle(MRButtonStyle(.ghost))
+            case .airMouse:
+                Button("Right-click") { controller?.toggleRightClick() }
+                    .buttonStyle(MRButtonStyle(controller?.rightClickArmed == true ? .primary : .ghost))
+                Button("Presenter") { switchMode(to: .presenter) }
+                    .buttonStyle(MRButtonStyle(.ghost))
+            }
         }
+    }
+
+    /// The controller changes its engine first, so that a drag releases its button before the Mac changes mode.
+    private func switchMode(to mode: RemoteMode) {
+        controller?.setMode(mode)
+        model.setMode(mode)
     }
 
     private var surface: some View {
@@ -116,6 +134,10 @@ struct PresenterView: View {
                 Text("\(tool.title) locked · tap to turn off")
                     .mrLabelStyle()
                     .foregroundStyle(Color.mr.accent)
+            } else if model.mode == .airMouse {
+                Text(controller?.rightClickArmed == true ? "Tap to right-click" : "Hold to move · tap to click")
+                    .mrLabelStyle()
+                    .foregroundStyle(controller?.rightClickArmed == true ? Color.mr.accent : Color.mr.text3)
             } else {
                 Text("Tap next · hold laser")
                     .mrLabelStyle()

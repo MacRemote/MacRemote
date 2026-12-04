@@ -5,7 +5,7 @@ import UIKit
 /// The touch area of the presenter screen. It sends every touch to the controller, and it runs a display link
 /// while a finger is down, so that a hold can start without movement.
 struct PresenterSurface: UIViewRepresentable {
-    let controller: PresenterController
+    let controller: GestureController
 
     func makeUIView(context: Context) -> PresenterTouchView {
         let view = PresenterTouchView()
@@ -23,7 +23,7 @@ struct PresenterSurface: UIViewRepresentable {
 }
 
 final class PresenterTouchView: UIView {
-    var controller: PresenterController?
+    var controller: GestureController?
 
     private var activeTouches = Set<ObjectIdentifier>()
     private var displayLink: CADisplayLink?

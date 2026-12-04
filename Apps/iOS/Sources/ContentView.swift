@@ -14,10 +14,7 @@ struct ContentView: View {
             case .pairing(_, let macName):
                 PairingView(macName: macName)
             case .session:
-                switch model.mode {
-                case .presenter: PresenterView()
-                case .airMouse: PrototypeControlView()
-                }
+                SessionView()
             }
         }
         .environment(model)
