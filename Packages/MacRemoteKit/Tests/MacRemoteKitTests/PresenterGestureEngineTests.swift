@@ -282,4 +282,12 @@ struct PresenterGestureEngineTests {
         #expect(tools(outputs).isEmpty)
         #expect(outputs.contains(.motion(false)))
     }
+
+    @Test func restoredLockUnlocksOnTap() {
+        var d = Driver()
+        d.engine.restoreLock(.spotlight)
+        #expect(d.engine.lockedTool == .spotlight)
+        _ = d.down(200, 300, at: 0)
+        #expect(d.up(200, 300, at: 0.1) == [.tool(nil, locked: false), .haptic(.tick)])
+    }
 }

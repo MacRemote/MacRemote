@@ -118,6 +118,12 @@ public struct PresenterGestureEngine: Sendable {
         self.thresholds = thresholds
     }
 
+    /// Starts a new engine with a tool that is already locked, for example after the app reset its gestures.
+    public mutating func restoreLock(_ tool: PresenterTool) {
+        lockedTool = tool
+        currentTool = tool
+    }
+
     // MARK: Events
 
     public mutating func began(_ touch: Int, at point: CGPoint, radius: CGFloat, time: TimeInterval)

@@ -2,7 +2,7 @@ import MacRemoteDesign
 import MacRemoteKit
 import SwiftUI
 
-/// The prototype control screen. It tests the motion feel. It is not the MVP gesture surface.
+/// The Air Mouse screen: hold to move the cursor. Part 5 replaces it with the Air Mouse gestures.
 struct PrototypeControlView: View {
     @Environment(AppModel.self) private var model
     @State private var streamer: MotionStreamer?
@@ -25,13 +25,13 @@ struct PrototypeControlView: View {
             HStack(spacing: 8) {
                 Button("Click") { send(.click(.left)) }
                     .buttonStyle(MRButtonStyle(.ghost))
-                Button("Disconnect") { model.disconnect() }
-                    .buttonStyle(MRButtonStyle(.danger))
+                Button("Presenter") { model.setMode(.presenter) }
+                    .buttonStyle(MRButtonStyle(.ghost))
             }
 
             surface
                 .allowsHitTesting(model.client.isConnected)
-                .overlay { blockingNotice }
+                .overlay { SessionNotice(macName: macName) }
 
             HStack(spacing: 8) {
                 Button {
@@ -48,7 +48,7 @@ struct PrototypeControlView: View {
                 .buttonStyle(MRButtonStyle(.primary))
             }
 
-            StatusStrip([model.client.isConnected ? "Link ●" : "Link ○", "Prototype"])
+            StatusStrip([model.client.isConnected ? "Link ●" : "Link ○", "Air Mouse"])
         }
         .padding(16)
         .background(Color.mr.background.ignoresSafeArea())
@@ -84,32 +84,7 @@ struct PrototypeControlView: View {
         model.client.send(.command(id: commandID, command))
     }
 
-    private var macName: String {
-        if case .connected(let name) = model.client.status { return name }
-        return model.paired.first { $0.id == model.targetMacID }?.name ?? "Mac"
-    }
-
-    /// A notice over the surface while this iPhone cannot control the Mac.
-    @ViewBuilder private var blockingNotice: some View {
-        if case .inUse(let name) = model.client.status {
-            notice("\(macName) is in use by \(name).", showsProgress: false)
-        } else if model.isReconnecting || !model.client.isConnected {
-            notice("Reconnecting…", showsProgress: true)
-        }
-    }
-
-    private func notice(_ text: String, showsProgress: Bool) -> some View {
-        VStack(spacing: 14) {
-            if showsProgress { ProgressView() }
-            Text(text).multilineTextAlignment(.center).foregroundStyle(Color.mr.text)
-            Button("Cancel") { model.disconnect() }
-                .buttonStyle(MRButtonStyle(.ghost))
-                .frame(maxWidth: 160)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.mr.background2.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
-    }
+    private var macName: String { model.sessionMacName }
 
     private var surface: some View {
         ZStack {

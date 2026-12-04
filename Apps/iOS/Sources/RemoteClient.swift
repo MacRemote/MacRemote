@@ -106,7 +106,7 @@ import UIKit
     }
 
     /// Called on the main actor with the result of a command.
-    var onResult: ((UInt32, String?) -> Void)?
+    @ObservationIgnored var onResult: ((UInt32, String?) -> Void)?
 
     private func handle(_ message: RemoteMessage) {
         switch message {
