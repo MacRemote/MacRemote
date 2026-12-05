@@ -117,6 +117,8 @@ struct SessionView: View {
                         actionLabel("Right-click", systemImage: "contextualmenu.and.cursorarrow", iconOnly: iconOnly)
                     }
                     .mrProminentButton()
+                    // VoiceOver says "Selected" while the next tap is a right-click.
+                    .accessibilityAddTraits(.isSelected)
                 } else {
                     actionButton("Right-click", systemImage: "contextualmenu.and.cursorarrow", iconOnly: iconOnly) {
                         controller?.toggleRightClick()
