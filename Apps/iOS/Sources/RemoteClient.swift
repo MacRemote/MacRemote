@@ -18,8 +18,6 @@ import UIKit
         case keyRejected
     }
 
-    private static let connectTimeout: Duration = .seconds(10)
-
     private(set) var status: Status = .idle
     /// The ID of the Mac of the current or last session.
     private(set) var macID: String?
@@ -34,13 +32,16 @@ import UIKit
         return false
     }
 
-    /// Connects to a paired Mac with the pairing key.
-    func connect(to endpoint: NWEndpoint, macID: String, deviceID: String, key: SymmetricKey) {
+    /// Connects to a paired Mac with the pairing key. The attempt fails when the Mac does not answer within
+    /// `timeout`.
+    func connect(
+        to endpoint: NWEndpoint, macID: String, deviceID: String, key: SymmetricKey, peerToPeer: Bool,
+        timeout: Duration
+    ) {
         end(with: nil)
         self.macID = macID
-        let channel = RemoteChannel(
-            connection: NWConnection(
-                to: endpoint, using: RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: true)))
+        let parameters = RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: peerToPeer)
+        let channel = RemoteChannel(connection: NWConnection(to: endpoint, using: parameters))
         self.channel = channel
         setStatus(.connecting)
         channel.start(
@@ -58,7 +59,7 @@ import UIKit
             }
         )
         timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.connectTimeout)
+            try? await Task.sleep(for: timeout)
             guard !Task.isCancelled, let self, self.status == .connecting else { return }
             self.end(with: .failed("Could not connect to the Mac."))
         }

@@ -30,11 +30,11 @@ import Observation
         state = .waitingForMac
     }
 
-    func start(endpoint: NWEndpoint, macID: String, deviceID: String, deviceName: String) {
+    func start(endpoint: NWEndpoint, macID: String, deviceID: String, deviceName: String, peerToPeer: Bool) {
         cancel()
         state = .connecting
         let channel = FramedChannel<PairingMessage>(
-            connection: NWConnection(to: endpoint, using: RemoteService.pairingParameters(peerToPeer: true)))
+            connection: NWConnection(to: endpoint, using: RemoteService.pairingParameters(peerToPeer: peerToPeer)))
         var initiator = PairingInitiator(deviceID: deviceID, deviceName: deviceName, expectedMacID: macID)
         let request = initiator.start()
         self.initiator = initiator

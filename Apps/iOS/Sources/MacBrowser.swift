@@ -23,14 +23,22 @@ struct NearbyMac: Identifiable, Equatable {
     private var sessionResults: [String: (name: String, endpoint: NWEndpoint)] = [:]
     private var pairingResults: [String: (name: String, endpoint: NWEndpoint)] = [:]
     private var browsers: [NWBrowser] = []
+    private var browsesPeerToPeer = true
 
     var isRunning: Bool { !browsers.isEmpty }
 
-    func start() {
+    /// Starts the browse. A running browse with a different peer-to-peer value starts again.
+    func start(peerToPeer: Bool) {
+        if !browsers.isEmpty, browsesPeerToPeer != peerToPeer { stop() }
         guard browsers.isEmpty else { return }
+        browsesPeerToPeer = peerToPeer
         browsers = [
-            makeBrowser(type: RemoteService.bonjourType) { [weak self] in self?.sessionResults = $0 },
-            makeBrowser(type: RemoteService.pairingBonjourType) { [weak self] in self?.pairingResults = $0 },
+            makeBrowser(type: RemoteService.bonjourType, peerToPeer: peerToPeer) { [weak self] in
+                self?.sessionResults = $0
+            },
+            makeBrowser(type: RemoteService.pairingBonjourType, peerToPeer: peerToPeer) { [weak self] in
+                self?.pairingResults = $0
+            },
         ]
     }
 
@@ -44,10 +52,11 @@ struct NearbyMac: Identifiable, Equatable {
     }
 
     private func makeBrowser(
-        type: String, update: @escaping @MainActor ([String: (name: String, endpoint: NWEndpoint)]) -> Void
+        type: String, peerToPeer: Bool,
+        update: @escaping @MainActor ([String: (name: String, endpoint: NWEndpoint)]) -> Void
     ) -> NWBrowser {
         let parameters = NWParameters()
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = peerToPeer
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: parameters)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             var found: [String: (name: String, endpoint: NWEndpoint)] = [:]

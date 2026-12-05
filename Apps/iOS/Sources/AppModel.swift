@@ -48,6 +48,11 @@ import UIKit
     private var reconnect = ReconnectPolicy()
     private var rejections = SessionRejectionPolicy()
     private var retryTask: Task<Void, Never>?
+    /// The number of the next session attempt in the current run of failures, from 0. It decides whether the
+    /// attempt uses peer-to-peer Wi-Fi.
+    private var attempt = 0
+    /// True after the current connection reached the Mac.
+    private var reachedMac = false
     private var isActive = true
     /// False after the user disconnects, until the user picks a Mac again.
     private var autoConnect = true
@@ -61,7 +66,7 @@ import UIKit
         browser.onChange = { [weak self] in self?.browserChanged() }
         client.onStatusChange = { [weak self] status in self?.clientChanged(status) }
         pairing.onPaired = { [weak self] record in self?.didPair(record) }
-        if screen == .nearby { browser.start() }
+        if screen == .nearby { startBrowse() }
     }
 
     // MARK: Actions
@@ -69,7 +74,7 @@ import UIKit
     func finishIntro() {
         defaults.set(true, forKey: Key.hasSeenIntro)
         screen = .nearby
-        browser.start()
+        startBrowse()
     }
 
     func isPaired(_ mac: NearbyMac) -> Bool {
@@ -114,12 +119,19 @@ import UIKit
         stopSession()
         client.disconnect()
         screen = .nearby
+        startBrowse()
     }
 
     func forget(macID: String) {
         store.remove(id: macID)
         paired = store.all()
         if targetMacID == macID { disconnect() }
+    }
+
+    /// The user changed the peer-to-peer setting. A new value applies to the browse now, and to the next
+    /// session attempt.
+    func peerToPeerChanged() {
+        if browser.isRunning { startBrowse() }
     }
 
     func scenePhaseChanged(isActive: Bool) {
@@ -130,6 +142,7 @@ import UIKit
             retryTask = nil
         } else if targetMacID != nil, !isSessionOpen {
             reconnect.reset()
+            attempt = 0
             attemptSession()
         }
     }
@@ -140,6 +153,7 @@ import UIKit
         targetMacID = macID
         defaults.set(macID, forKey: Key.lastMacID)
         reconnect.reset()
+        attempt = 0
         attemptSession()
     }
 
@@ -159,7 +173,20 @@ import UIKit
         guard let macID = targetMacID, let record = store.record(id: macID),
             let endpoint = browser.mac(id: macID)?.sessionEndpoint
         else { return }
-        client.connect(to: endpoint, macID: macID, deviceID: deviceID, key: record.key)
+        let settingOn = peerToPeerOn
+        reachedMac = false
+        client.connect(
+            to: endpoint, macID: macID, deviceID: deviceID, key: record.key,
+            peerToPeer: PeerToPeerPolicy.attemptUsesPeerToPeer(settingOn: settingOn, attempt: attempt),
+            timeout: PeerToPeerPolicy.attemptTimeout(settingOn: settingOn, attempt: attempt))
+    }
+
+    private var peerToPeerOn: Bool {
+        defaults.object(forKey: SettingsKey.peerToPeer) as? Bool ?? true
+    }
+
+    private func startBrowse() {
+        browser.start(peerToPeer: peerToPeerOn)
     }
 
     private func scheduleRetry() {
@@ -175,6 +202,11 @@ import UIKit
     private func clientChanged(_ status: RemoteClient.Status) {
         switch status {
         case .connected, .inUse:
+            // A peer-to-peer browse keeps AWDL on, and AWDL holds the Wi-Fi traffic of the session for about
+            // 100 ms twice a second. A retry uses the endpoint that the browser found last.
+            browser.stop()
+            reachedMac = true
+            attempt = 0
             if let macID = client.macID { rejections.connected(macID: macID) }
             // The Mac starts each session in presenter mode.
             if client.isConnected, mode != .presenter { client.send(.mode(mode)) }
@@ -184,6 +216,7 @@ import UIKit
             reconnect.reset()
             pairing.cancel()
         case .keyRejected:
+            startBrowse()
             // Keep the record: one refusal can have another cause, and a new pairing replaces the record.
             guard let macID = client.macID, rejections.rejected(macID: macID) else {
                 if screen == .session { isReconnecting = true }
@@ -194,7 +227,22 @@ import UIKit
             screen = .nearby
             notice = "This Mac does not accept this iPhone. Choose the Mac to pair again."
         case .failed(let reason):
+            startBrowse()
             guard targetMacID != nil else { return }
+            // A session that reached the Mac and then dropped starts again without peer-to-peer. An attempt
+            // without peer-to-peer that did not reach the Mac is followed at once by an attempt with it.
+            if reachedMac {
+                attempt = 0
+            } else {
+                let triesPeerToPeerNext =
+                    isActive && !PeerToPeerPolicy.attemptUsesPeerToPeer(settingOn: peerToPeerOn, attempt: attempt)
+                    && PeerToPeerPolicy.attemptUsesPeerToPeer(settingOn: peerToPeerOn, attempt: attempt + 1)
+                attempt += 1
+                if triesPeerToPeerNext {
+                    attemptSession()
+                    return
+                }
+            }
             if screen == .session {
                 isReconnecting = true
             } else if case .pairing = screen {
@@ -221,7 +269,9 @@ import UIKit
     private func startPairingIfReady() {
         guard case .pairing(let macID, _) = screen else { return }
         if let endpoint = browser.mac(id: macID)?.pairingEndpoint {
-            pairing.start(endpoint: endpoint, macID: macID, deviceID: deviceID, deviceName: UIDevice.current.name)
+            pairing.start(
+                endpoint: endpoint, macID: macID, deviceID: deviceID, deviceName: UIDevice.current.name,
+                peerToPeer: peerToPeerOn)
         } else {
             pairing.wait()
         }
