@@ -16,14 +16,6 @@ import os
         case failed(String)
     }
 
-    /// The link that carries the motion of the active session.
-    enum MotionTransport: Equatable {
-        case none
-        case udp
-        /// No UDP packet reaches the Mac. The phone sends motion over the TLS session.
-        case tcpFallback
-    }
-
     /// A paired iPhone that is connected but waits for control.
     struct StandbyDevice: Equatable, Identifiable {
         let id: String
@@ -41,8 +33,8 @@ import os
     private(set) var standbyDevices: [StandbyDevice] = []
     /// The control mode of the active session.
     private(set) var mode: RemoteMode = .presenter
-    /// The motion link of the active session.
-    private(set) var motionTransport: MotionTransport = .none
+    /// The links that carried motion of the active session in the last ``MotionLinkStatus/window``.
+    private(set) var motionLinks: Set<MotionLinkStatus.Link> = []
     /// The presenter tool state of the active session. The overlay draws it.
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
@@ -65,6 +57,10 @@ import os
     private var motionSession: MotionSession?
     private var motionReceiver = MotionReceiver()
     private var motionReadySent = false
+    private var bluetoothCentral: BluetoothMotionCentral?
+    private var linkStatus = MotionLinkStatus()
+    /// Refreshes ``motionLinks`` while a session is active, so that a link that stops drops off.
+    private var linkTimer: Timer?
 
     init(
         injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
@@ -303,7 +299,7 @@ import os
                 cursor.stop()
             }
         case .motion(let packet):
-            if let sample = motionSession?.open(packet) { receivedMotion(sample, overUDP: false, from: id) }
+            if let sample = motionSession?.open(packet) { receivedMotion(sample, via: .tcp, from: id) }
         case .motionSetup, .motionReady:
             break
         case .command(let commandID, let command):
@@ -391,7 +387,7 @@ import os
 
     // MARK: Motion
 
-    /// Opens the UDP motion link of a new active session and sends its setup to the phone.
+    /// Opens the UDP and Bluetooth motion links of a new active session and sends its setup to the phone.
     private func startMotion(for id: ObjectIdentifier) {
         stopMotion()
         guard let deviceID = devices[id]?.id, let key = pairedDevices.first(where: { $0.id == deviceID })?.key
@@ -400,7 +396,7 @@ import os
         motionSession = session
         // The motion link follows the peer-to-peer rule of the session listener.
         let link = MotionLink(session: session, peerToPeer: listenerPeerToPeer) { [weak self] sample in
-            self?.receivedMotion(sample, overUDP: true, from: id)
+            self?.receivedMotion(sample, via: .udp, from: id)
         }
         // Port 0 tells the phone that UDP is not available: it sends motion over the TLS session.
         link.start { [weak self] port in
@@ -408,6 +404,13 @@ import os
             channels[id]?.send(.motionSetup(port: port ?? 0, token: session.token, salt: salt))
         }
         motionLink = link
+        bluetoothCentral = BluetoothMotionCentral(name: session.bluetoothName) { [weak self] packet in
+            guard let self, let sample = motionSession?.open(packet) else { return }
+            receivedMotion(sample, via: .bluetooth, from: id)
+        }
+        linkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMotionLinks() }
+        }
     }
 
     private func stopMotion() {
@@ -416,20 +419,24 @@ import os
         motionSession = nil
         motionReceiver = MotionReceiver()
         motionReadySent = false
-        motionTransport = .none
+        bluetoothCentral?.stop()
+        bluetoothCentral = nil
+        linkTimer?.invalidate()
+        linkTimer = nil
+        linkStatus = MotionLinkStatus()
+        motionLinks = []
     }
 
-    private func receivedMotion(_ sample: MotionSample, overUDP: Bool, from id: ObjectIdentifier) {
+    /// Applies a motion packet of the active session. The same packet can come over more than one link: the
+    /// receiver applies the first copy and ignores the others.
+    private func receivedMotion(_ sample: MotionSample, via link: MotionLinkStatus.Link, from id: ObjectIdentifier) {
         guard gate.active == id else { return }
-        if overUDP {
-            if !motionReadySent {
-                motionReadySent = true
-                channels[id]?.send(.motionReady)
-            }
-            motionTransport = .udp
-        } else if motionTransport != .udp {
-            motionTransport = .tcpFallback
+        if link == .udp, !motionReadySent {
+            motionReadySent = true
+            channels[id]?.send(.motionReady)
         }
+        linkStatus.received(via: link, at: ProcessInfo.processInfo.systemUptime)
+        if !motionLinks.contains(link) { refreshMotionLinks() }
         guard let delta = motionReceiver.receive(sample) else { return }
         switch mode {
         case .presenter:
@@ -437,6 +444,11 @@ import os
         case .airMouse:
             cursor.move(by: delta)
         }
+    }
+
+    private func refreshMotionLinks() {
+        let links = linkStatus.links(at: ProcessInfo.processInfo.systemUptime)
+        if links != motionLinks { motionLinks = links }
     }
 
     private func updateStandby() {

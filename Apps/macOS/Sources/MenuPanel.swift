@@ -77,11 +77,13 @@ struct MenuPanel: View {
     }
 
     private var motionText: String? {
-        switch server.motionTransport {
-        case .none: nil
-        case .udp: "Motion: UDP"
-        case .tcpFallback: "Motion: TCP (fallback)"
-        }
+        let links = server.motionLinks
+        let names = [
+            links.contains(.udp) ? "UDP" : nil,
+            links.contains(.bluetooth) ? "Bluetooth" : nil,
+            links.contains(.tcp) && !links.contains(.udp) ? "TCP (fallback)" : nil,
+        ].compactMap(\.self)
+        return names.isEmpty ? nil : "Motion: " + names.joined(separator: " + ")
     }
 
     private var targetSection: some View {

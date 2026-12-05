@@ -82,6 +82,7 @@ targets:
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: MacRemote uses the local network to connect to your iPhone.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: MacRemote uses Bluetooth to keep the pointer moving when Wi-Fi stalls.
     dependencies:
       - package: MacRemoteKit
         product: MacRemoteKit
