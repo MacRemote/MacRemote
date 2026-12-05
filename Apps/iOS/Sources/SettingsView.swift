@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
     @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -47,6 +48,25 @@ struct SettingsView: View {
             .padding(14)
             .mrCard()
 
+            VStack(alignment: .leading, spacing: 10) {
+                MRSectionLabel("paired macs")
+                if model.paired.isEmpty {
+                    Text("No Mac is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
+                }
+                ForEach(model.paired) { record in
+                    HStack {
+                        Text(record.name).foregroundStyle(Color.mr.text).lineLimit(1)
+                        Spacer()
+                        Button("Forget") { model.forget(macID: record.id) }
+                            .mrLabelStyle()
+                            .foregroundStyle(Color.mr.danger)
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+            .padding(14)
+            .mrCard()
+
             Spacer()
         }
         .padding(20)
@@ -55,5 +75,5 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView().environment(AppModel(store: MemoryPairingStore()))
 }

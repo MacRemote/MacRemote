@@ -8,7 +8,7 @@ public enum MessageFraming {
     static let headerLength = 4
 
     /// Encodes one message as one frame.
-    public static func encode(_ message: RemoteMessage) throws -> Data {
+    public static func encode(_ message: some Encodable) throws -> Data {
         let body = try JSONEncoder().encode(message)
         var length = UInt32(body.count).bigEndian
         return Data(bytes: &length, count: headerLength) + body
@@ -24,15 +24,15 @@ public enum FramingError: Error, Equatable {
 }
 
 /// Collects received bytes and returns each complete message.
-public struct MessageDecoder: Sendable {
+public struct MessageDecoder<Message: Decodable & Sendable>: Sendable {
     private var buffer = Data()
 
     public init() {}
 
     /// Adds received bytes. Returns all messages that are now complete, in order.
-    public mutating func append(_ data: Data) throws(FramingError) -> [RemoteMessage] {
+    public mutating func append(_ data: Data) throws(FramingError) -> [Message] {
         buffer.append(data)
-        var messages: [RemoteMessage] = []
+        var messages: [Message] = []
         while buffer.count >= MessageFraming.headerLength {
             let length = buffer.prefix(MessageFraming.headerLength).reduce(0) { ($0 << 8) | Int($1) }
             guard length <= MessageFraming.maxFrameLength else {
@@ -42,7 +42,7 @@ public struct MessageDecoder: Sendable {
             guard buffer.count >= frameLength else { break }
             let body = buffer.dropFirst(MessageFraming.headerLength).prefix(length)
             do {
-                messages.append(try JSONDecoder().decode(RemoteMessage.self, from: Data(body)))
+                messages.append(try JSONDecoder().decode(Message.self, from: Data(body)))
             } catch {
                 throw .malformed
             }

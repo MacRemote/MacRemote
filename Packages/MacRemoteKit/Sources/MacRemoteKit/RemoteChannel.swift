@@ -1,36 +1,50 @@
 import Foundation
 import Network
 
-/// Sends and receives ``RemoteMessage`` values on one network connection.
+/// A message type that a ``FramedChannel`` can carry.
+public protocol ChannelMessage: Codable, Sendable, Equatable {
+    /// The heartbeat message. The channel sends and consumes it, so it never reaches the app.
+    /// `nil` means that the message type has no heartbeat.
+    static var heartbeat: Self? { get }
+}
+
+/// How often the channel sends a heartbeat, and how long it waits for any data before it fails.
+public struct ChannelHeartbeat: Sendable {
+    public var interval: Duration
+    public var timeout: Duration
+
+    public init(interval: Duration, timeout: Duration) {
+        self.interval = interval
+        self.timeout = timeout
+    }
+
+    public static let standard = ChannelHeartbeat(interval: .milliseconds(500), timeout: .seconds(3))
+}
+
+/// The channel for session messages.
+public typealias RemoteChannel = FramedChannel<RemoteMessage>
+
+/// Sends and receives framed messages on one network connection.
 ///
 /// All connection work runs on one private serial queue. That queue protects the mutable state,
 /// so the class is safe to use from any thread.
-public final class RemoteChannel: @unchecked Sendable {
+public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
     /// The state of the channel.
     public enum State: Equatable, Sendable {
         case connecting
         case ready
+        /// The peer refused the TLS handshake before the session was ready: the key is wrong or unknown.
+        case rejected(String)
         case failed(String)
         case cancelled
     }
 
-    /// How often the channel sends a heartbeat, and how long it waits for any data before it fails.
-    public struct Heartbeat: Sendable {
-        public var interval: Duration
-        public var timeout: Duration
-
-        public init(interval: Duration, timeout: Duration) {
-            self.interval = interval
-            self.timeout = timeout
-        }
-
-        public static let standard = Heartbeat(interval: .milliseconds(500), timeout: .seconds(3))
-    }
+    public typealias Heartbeat = ChannelHeartbeat
 
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "MacRemote.RemoteChannel")
     // Accessed only on `queue`.
-    private var decoder = MessageDecoder()
+    private var decoder = MessageDecoder<Message>()
     private var hasFailed = false
     private var isReady = false
     private var lastReceived = DispatchTime.now()
@@ -44,7 +58,7 @@ public final class RemoteChannel: @unchecked Sendable {
     public func start(
         heartbeat: Heartbeat? = .standard,
         onState: @escaping @Sendable (State) -> Void,
-        onMessage: @escaping @Sendable (RemoteMessage) -> Void
+        onMessage: @escaping @Sendable (Message) -> Void
     ) {
         connection.stateUpdateHandler = { [self] state in
             switch state {
@@ -54,6 +68,9 @@ public final class RemoteChannel: @unchecked Sendable {
                 // After the session was ready, a wait means the link is gone. Stale input must not arrive later.
                 if isReady {
                     fail("The connection was lost: \(error.localizedDescription)", onState: onState)
+                } else if case .tls = error {
+                    // A TLS error before the session is ready does not go away with a retry.
+                    reject(error.localizedDescription, onState: onState)
                 } else {
                     onState(.connecting)
                 }
@@ -63,7 +80,11 @@ public final class RemoteChannel: @unchecked Sendable {
                 startHeartbeat(heartbeat, onState: onState)
                 onState(.ready)
             case .failed(let error):
-                fail(error.localizedDescription, onState: onState)
+                if !isReady, case .tls = error {
+                    reject(error.localizedDescription, onState: onState)
+                } else {
+                    fail(error.localizedDescription, onState: onState)
+                }
             case .cancelled:
                 stopHeartbeat()
                 if !hasFailed { onState(.cancelled) }
@@ -76,7 +97,7 @@ public final class RemoteChannel: @unchecked Sendable {
     }
 
     /// Sends one message. Messages sent before the connection is ready wait in the queue.
-    public func send(_ message: RemoteMessage) {
+    public func send(_ message: Message) {
         guard let frame = try? MessageFraming.encode(message) else { return }
         connection.send(content: frame, completion: .idempotent)
     }
@@ -88,13 +109,13 @@ public final class RemoteChannel: @unchecked Sendable {
 
     private func receive(
         onState: @escaping @Sendable (State) -> Void,
-        onMessage: @escaping @Sendable (RemoteMessage) -> Void
+        onMessage: @escaping @Sendable (Message) -> Void
     ) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [self] data, _, isComplete, error in
             if let data, !data.isEmpty {
                 lastReceived = .now()
                 do {
-                    for message in try decoder.append(data) where message != .ping {
+                    for message in try decoder.append(data) where message != Message.heartbeat {
                         onMessage(message)
                     }
                 } catch {
@@ -111,7 +132,7 @@ public final class RemoteChannel: @unchecked Sendable {
     }
 
     private func startHeartbeat(_ heartbeat: Heartbeat?, onState: @escaping @Sendable (State) -> Void) {
-        guard let heartbeat, heartbeatTimer == nil else { return }
+        guard let heartbeat, let ping = Message.heartbeat, heartbeatTimer == nil else { return }
         let interval = Self.dispatchInterval(heartbeat.interval)
         let timeout = Self.dispatchInterval(heartbeat.timeout)
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -120,7 +141,7 @@ public final class RemoteChannel: @unchecked Sendable {
             if DispatchTime.now() > lastReceived + timeout {
                 fail("The other device stopped responding.", onState: onState)
             } else {
-                send(.ping)
+                send(ping)
             }
         }
         timer.resume()
@@ -135,6 +156,14 @@ public final class RemoteChannel: @unchecked Sendable {
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
         let (seconds, attoseconds) = duration.components
         return .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
+    }
+
+    private func reject(_ reason: String, onState: @Sendable (State) -> Void) {
+        guard !hasFailed else { return }
+        hasFailed = true
+        stopHeartbeat()
+        onState(.rejected(reason))
+        connection.forceCancel()
     }
 
     private func fail(_ reason: String, onState: @Sendable (State) -> Void) {
