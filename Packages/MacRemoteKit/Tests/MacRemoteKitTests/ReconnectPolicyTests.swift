@@ -9,3 +9,14 @@ import Testing
     policy.reset()
     #expect(policy.nextDelay() == .milliseconds(500))
 }
+
+/// The Nearby screen stops after some attempts, so it counts them.
+@Test func countsAttemptsUntilReset() {
+    var policy = ReconnectPolicy()
+    #expect(policy.attempts == 0)
+    _ = policy.nextDelay()
+    _ = policy.nextDelay()
+    #expect(policy.attempts == 2)
+    policy.reset()
+    #expect(policy.attempts == 0)
+}

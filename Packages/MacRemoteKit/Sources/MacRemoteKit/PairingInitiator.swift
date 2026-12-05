@@ -7,8 +7,9 @@ public struct PairingInitiator: Sendable {
     public enum Step: Sendable, Equatable {
         /// Send the message, and show the code.
         case send(PairingMessage, code: Int)
-        /// The pairing is complete. Store the result.
-        case paired(PairingResult)
+        /// The pairing is complete. Store the result, then send `confirm`. If the result cannot be stored, do not
+        /// send it: then the Mac does not keep the pairing either.
+        case paired(PairingResult, confirm: PairingMessage)
     }
 
     private enum State: Sendable {
@@ -38,6 +39,12 @@ public struct PairingInitiator: Sendable {
     }
 
     private var publicKey: Data { privateKey.publicKey.rawRepresentation }
+
+    /// The longest wait for the next message from the Mac. After the reveal, the user decides on the Mac.
+    public var timeout: Duration {
+        if case .revealed = state { return PairingTimeout.decision + PairingTimeout.step }
+        return PairingTimeout.step
+    }
 
     /// Returns the request, the first message of the exchange.
     public mutating func start() -> PairingMessage {
@@ -69,10 +76,15 @@ public struct PairingInitiator: Sendable {
             guard confirmation == PairingCrypto.confirmation(key: key, transcript: transcript) else {
                 throw .badConfirmation
             }
-            return .paired(PairingResult(peerID: macID, peerName: macName, key: key, code: code))
+            return .paired(
+                PairingResult(peerID: macID, peerName: macName, key: key, code: code),
+                confirm: .confirmed(proof: PairingCrypto.deviceConfirmation(key: key, transcript: transcript)))
         case (.requested, .denied), (.revealed, .denied):
             state = .finished
             throw .denied
+        case (.requested, .busy):
+            state = .finished
+            throw .busy
         default:
             state = .finished
             throw .unexpectedMessage

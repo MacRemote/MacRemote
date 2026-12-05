@@ -62,6 +62,12 @@ public enum PairingCrypto {
         Data(HMAC<SHA256>.authenticationCode(for: Data("accepted".utf8) + transcript, using: key))
     }
 
+    /// The iPhone's proof that it stored the same key. A different label from ``confirmation(key:transcript:)``,
+    /// so that the Mac's own confirmation cannot be sent back.
+    public static func deviceConfirmation(key: SymmetricKey, transcript: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data("confirmed".utf8) + transcript, using: key))
+    }
+
     static func publicKey(_ data: Data) throws(PairingError) -> Curve25519.KeyAgreement.PublicKey {
         do {
             return try Curve25519.KeyAgreement.PublicKey(rawRepresentation: data)

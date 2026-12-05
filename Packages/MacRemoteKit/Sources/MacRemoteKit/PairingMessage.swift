@@ -11,8 +11,13 @@ public enum PairingMessage: ChannelMessage {
     case reveal(publicKey: Data, nonce: Data)
     /// Mac to iPhone: the user allowed the pairing. The confirmation proves that the Mac has the same key.
     case accepted(confirmation: Data)
-    /// Mac to iPhone: the user did not allow the pairing, or the Mac cannot pair now.
+    /// Mac to iPhone: the user did not allow the pairing.
     case denied
+    /// Mac to iPhone: the Mac pairs with another iPhone now.
+    case busy
+    /// iPhone to Mac: the iPhone stored the key. The proof shows that it has the same key. The Mac keeps the pairing
+    /// only after this message.
+    case confirmed(proof: Data)
 
     public static var heartbeat: PairingMessage? { nil }
 }
@@ -27,12 +32,22 @@ public enum PairingError: Error, Equatable, Sendable {
     case badKey
     /// The Mac did not allow the pairing.
     case denied
-    /// The Mac's confirmation is not valid.
+    /// The Mac pairs with another iPhone now.
+    case busy
+    /// The confirmation of the other device is not valid.
     case badConfirmation
     /// The Mac that answered is not the Mac that the user chose.
     case unexpectedMac
     /// The request has a device ID that is not valid.
     case invalidRequest
+}
+
+/// The times that each side waits for the other.
+public enum PairingTimeout {
+    /// The longest wait for the next message of the exchange.
+    public static let step: Duration = .seconds(10)
+    /// The longest wait for the user's decision on the Mac.
+    public static let decision: Duration = .seconds(60)
 }
 
 /// The result of a successful pairing, on one side.

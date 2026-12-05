@@ -2,6 +2,6 @@ import Testing
 
 @testable import MacRemoteKit
 
-@Test func protocolVersionIs5() {
-    #expect(MacRemoteKit.protocolVersion == 5)
+@Test func protocolVersionIs6() {
+    #expect(MacRemoteKit.protocolVersion == 6)
 }

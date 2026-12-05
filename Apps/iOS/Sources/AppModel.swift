@@ -14,6 +14,10 @@ import UIKit
         case session
     }
 
+    /// On the Nearby Macs screen, the app stops trying a Mac that it cannot reach after this many attempts (about
+    /// 30 s). On the session screen it keeps trying until the user cancels.
+    private static let maxNearbyAttempts = 8
+
     private enum Key {
         static let hasSeenIntro = "hasSeenIntro"
         static let lastMacID = "lastMacID"
@@ -65,7 +69,7 @@ import UIKit
         screen = defaults.bool(forKey: Key.hasSeenIntro) ? .nearby : .intro
         browser.onChange = { [weak self] in self?.browserChanged() }
         client.onStatusChange = { [weak self] status in self?.clientChanged(status) }
-        pairing.onPaired = { [weak self] record in self?.didPair(record) }
+        pairing.onPaired = { [weak self] record in self?.didPair(record) ?? false }
         if screen == .nearby { startBrowse() }
     }
 
@@ -190,13 +194,27 @@ import UIKit
     }
 
     private func scheduleRetry() {
-        guard isActive, targetMacID != nil else { return }
+        guard isActive, let macID = targetMacID else { return }
+        if screen == .nearby, reconnect.attempts >= Self.maxNearbyAttempts {
+            giveUp(macID: macID)
+            return
+        }
         let delay = reconnect.nextDelay()
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.attemptSession()
         }
+    }
+
+    /// Stops the attempts to a Mac that the iPhone cannot reach. The app does not connect again by itself until the
+    /// user picks a Mac.
+    private func giveUp(macID: String) {
+        let name = paired.first { $0.id == macID }?.name ?? "the Mac"
+        autoConnect = false
+        stopSession()
+        client.disconnect()
+        notice = "Cannot reach \(name). Make sure that MacRemote is open on the Mac, then choose it again."
     }
 
     private func clientChanged(_ status: RemoteClient.Status) {
@@ -277,11 +295,17 @@ import UIKit
         }
     }
 
-    private func didPair(_ record: PairingRecord) {
+    /// Stores a new pairing and starts its session. Returns `false` when the Keychain cannot store it.
+    private func didPair(_ record: PairingRecord) -> Bool {
+        do {
+            try store.save(record)
+        } catch {
+            return false
+        }
         rejections.paired(macID: record.id)
-        store.save(record)
         paired = store.all()
         startSession(macID: record.id)
+        return true
     }
 
     // MARK: Discovery
@@ -290,6 +314,8 @@ import UIKit
         if case .pairing = screen, pairing.state == .waitingForMac {
             startPairingIfReady()
         }
+        // No session attempts in the background: `scenePhaseChanged` tries again when the app is active.
+        guard isActive else { return }
         let isBusy = isSessionOpen || retryTask != nil
         if let targetMacID {
             // The target Mac came back: try now instead of waiting for the next retry.

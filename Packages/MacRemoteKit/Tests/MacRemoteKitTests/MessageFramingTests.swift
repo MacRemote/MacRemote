@@ -30,7 +30,7 @@ struct MessageFramingTests {
         .result(id: 8, failure: "Accessibility access is off on the Mac."),
         .welcome(macName: "Mac"),
         .inUse(byDeviceName: "Other"),
-        .released,
+        .released(toDeviceName: "Ana's iPhone"),
     ]
 
     private func header(_ length: Int) -> Data {

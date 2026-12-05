@@ -92,10 +92,15 @@ import os
         }
     }
 
-    /// Stores a new pairing and accepts its key from now on.
-    func addPairing(_ record: PairingRecord) {
-        store.save(record)
+    /// Stores a new pairing and accepts its key from now on. Returns `false` when the Keychain cannot store it.
+    func addPairing(_ record: PairingRecord) -> Bool {
+        do {
+            try store.save(record)
+        } catch {
+            return false
+        }
         reloadKeys()
+        return true
     }
 
     /// Deletes a pairing and closes the connections of that device.
@@ -112,7 +117,7 @@ import os
         guard let id = devices.first(where: { $0.value.id == deviceID && gate.standby.contains($0.key) })?.key,
             let old = gate.switchTo(id)
         else { return }
-        channels[old]?.send(.released)
+        channels[old]?.send(.released(toDeviceName: devices[id]?.name ?? "another iPhone"))
         promoted(id)
     }
 

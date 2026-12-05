@@ -20,7 +20,7 @@ struct MacRemoteMacApp: App {
             macName: macName)
         server.start()
         let pairing = PairingService(macID: macID, macName: macName)
-        pairing.onPaired = { [weak server] record in server?.addPairing(record) }
+        pairing.onPaired = { [weak server] record in server?.addPairing(record) ?? false }
         let overlay = OverlayController(server: server)
         // Open the panels after the app finished its launch, when the screens are known.
         Task { @MainActor in overlay.start() }
