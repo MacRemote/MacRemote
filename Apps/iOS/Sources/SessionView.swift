@@ -16,16 +16,20 @@ struct SessionView: View {
     @State private var showsSettings = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            statusLine
-            topRow
+        VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                statusLine
+                topRow
+            }
+            // The rows stay readable at large text sizes, and the touch surface keeps most of the screen.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             surface
                 .allowsHitTesting(model.client.isConnected)
                 .overlay { SessionNotice(macName: model.sessionMacName) }
-            StatusStrip([linkText, model.mode == .presenter ? "Presenter" : "Air Mouse"])
+            linkLine
         }
         .padding(16)
-        .background(Color.mr.background.ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .onAppear {
             let controller = GestureController(client: model.client, mode: model.mode)
@@ -49,38 +53,75 @@ struct SessionView: View {
     // MARK: Parts
 
     private var statusLine: some View {
-        HStack(spacing: 8) {
-            StatusDot(color: model.client.isConnected ? Color.mr.accent : Color.mr.text3)
-            Text(model.sessionMacName).foregroundStyle(Color.mr.text).lineLimit(1)
-            Spacer()
-            if let start = model.sessionStart {
-                TimelineView(.periodic(from: start, by: 1)) { context in
-                    Text(Self.elapsed(from: start, to: context.date))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.mr.text2)
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    StatusDot(color: model.client.isConnected ? Color.mr.accent : Color.secondary)
+                    Text(model.sessionMacName).font(.headline).lineLimit(1)
                 }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .glassEffect(.regular, in: .capsule)
+                Spacer(minLength: 0)
+                if let start = model.sessionStart {
+                    TimelineView(.periodic(from: start, by: 1)) { context in
+                        Text(Self.elapsed(from: start, to: context.date))
+                            .font(.mr(15, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .glassEffect(.regular, in: .capsule)
+                }
+                Button {
+                    showsSettings = true
+                } label: {
+                    Image(systemName: "gearshape").font(.body.weight(.medium)).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Settings")
             }
-            SettingsButton { showsSettings = true }
         }
     }
 
     @ViewBuilder private var topRow: some View {
-        HStack(spacing: 8) {
-            Button("Recenter") { controller?.send(.recenter) }
-                .buttonStyle(MRButtonStyle(.ghost))
-            switch model.mode {
-            case .presenter:
-                Button("Black") { controller?.send(.blackScreen) }
-                    .buttonStyle(MRButtonStyle(.ghost))
-                Button("Air Mouse") { switchMode(to: .airMouse) }
-                    .buttonStyle(MRButtonStyle(.ghost))
-            case .airMouse:
-                Button("Right-click") { controller?.toggleRightClick() }
-                    .buttonStyle(MRButtonStyle(controller?.rightClickArmed == true ? .primary : .ghost))
-                Button("Presenter") { switchMode(to: .presenter) }
-                    .buttonStyle(MRButtonStyle(.ghost))
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                actionButton("Recenter", systemImage: "scope") { controller?.send(.recenter) }
+                switch model.mode {
+                case .presenter:
+                    actionButton("Black", systemImage: "rectangle.fill") { controller?.send(.blackScreen) }
+                    actionButton("Air Mouse", systemImage: "cursorarrow.motionlines") { switchMode(to: .airMouse) }
+                case .airMouse:
+                    if controller?.rightClickArmed == true {
+                        Button(action: { controller?.toggleRightClick() }) {
+                            actionLabel("Right-click", systemImage: "contextualmenu.and.cursorarrow")
+                        }
+                        .mrProminentButton()
+                    } else {
+                        actionButton("Right-click", systemImage: "contextualmenu.and.cursorarrow") {
+                            controller?.toggleRightClick()
+                        }
+                    }
+                    actionButton("Presenter", systemImage: "play.rectangle") { switchMode(to: .presenter) }
+                }
             }
         }
+    }
+
+    private func actionButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { actionLabel(title, systemImage: systemImage) }
+            .buttonStyle(.glass)
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 32)
     }
 
     /// The controller changes its engine first, so that a drag releases its button before the Mac changes mode.
@@ -91,9 +132,10 @@ struct SessionView: View {
 
     private var surface: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16).fill(Color.mr.background2)
+            Self.surfaceShape.fill(Color.mr.canvas)
             DotGrid()
-            CornerTicks()
+            // Inset more than the corner radius needs, so the ticks clear the rounded corners.
+            CornerTicks(inset: 14)
             if let controller {
                 PresenterSurface(controller: controller)
             }
@@ -101,24 +143,23 @@ struct SessionView: View {
                 .allowsHitTesting(false)
             if let banner = controller?.banner {
                 VStack {
-                    Text(banner)
-                        .font(.mrSmall)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                    Label(banner, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
-                        .background(Color.mr.danger, in: RoundedRectangle(cornerRadius: 10))
+                        .glassEffect(.regular.tint(.red), in: .capsule)
                     Spacer()
                 }
-                .padding(10)
+                .padding(12)
                 .allowsHitTesting(false)
                 .transition(.opacity)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .clipShape(Self.surfaceShape)
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(controller?.tool != nil ? Color.mr.accent : Color.mr.line, lineWidth: 1)
+            Self.surfaceShape
+                .strokeBorder(controller?.tool != nil ? Color.mr.accent : Color(.separator), lineWidth: 1)
         )
         .animation(.easeOut(duration: 0.15), value: controller?.banner)
     }
@@ -132,18 +173,30 @@ struct SessionView: View {
         case nil:
             if let tool = controller?.tool, controller?.isLocked == true {
                 Text("\(tool.title) locked · tap to turn off")
-                    .mrLabelStyle()
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.mr.accent)
             } else if model.mode == .airMouse {
-                Text(controller?.rightClickArmed == true ? "Tap to right-click" : "Hold to move · tap to click")
-                    .mrLabelStyle()
-                    .foregroundStyle(controller?.rightClickArmed == true ? Color.mr.accent : Color.mr.text3)
+                if controller?.rightClickArmed == true {
+                    Text("Tap to right-click").font(.subheadline.weight(.medium)).foregroundStyle(Color.mr.accent)
+                } else {
+                    Text("Hold to move · tap to click").font(.subheadline).foregroundStyle(.secondary)
+                }
             } else {
-                Text("Tap next · hold laser")
-                    .mrLabelStyle()
-                    .foregroundStyle(Color.mr.text3)
+                Text("Tap next · hold laser").font(.subheadline).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private static let surfaceShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+
+    /// The link and the mode in the brand font, for example `LINK ● 9 MS · PRESENTER`.
+    private var linkLine: some View {
+        Text("\(linkText) · \(model.mode == .presenter ? "Presenter" : "Air Mouse")")
+            .font(.mr(11, weight: .medium))
+            .textCase(.uppercase)
+            .tracking(1)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var linkText: String {
@@ -180,16 +233,16 @@ private struct ToolMap: View {
             row(icon: locked ? "lock.fill" : "lock.open", text: "Lock", active: locked)
             row(icon: "circle.dashed", text: "Spotlight", active: current == .spotlight)
             row(icon: "smallcircle.filled.circle", text: "Laser", active: current == .laser)
-            Text("Slide sideways to resize").font(.mrSmall).foregroundStyle(Color.mr.text3)
+            Text("Slide sideways to resize").font(.footnote).foregroundStyle(.secondary)
         }
     }
 
     private func row(icon: String, text: String, active: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-            Text(text).mrLabelStyle()
+            Text(text).font(.subheadline.weight(.medium))
         }
-        .foregroundStyle(active ? Color.mr.accent : Color.mr.text3)
+        .foregroundStyle(active ? AnyShapeStyle(Color.mr.accent) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -199,7 +252,7 @@ private struct SizeBar: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text("\(tool.title) size").mrLabelStyle().foregroundStyle(Color.mr.accent)
+            Text("\(tool.title) size").font(.subheadline.weight(.medium)).foregroundStyle(Color.mr.accent)
             HStack(spacing: 10) {
                 Image(systemName: "minus")
                 Capsule().fill(Color.mr.accent.opacity(0.5)).frame(width: 160, height: 4)
