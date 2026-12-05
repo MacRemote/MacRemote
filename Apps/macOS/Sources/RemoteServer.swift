@@ -2,6 +2,7 @@ import Foundation
 import MacRemoteKit
 import Network
 import Observation
+import os
 
 /// Advertises the session service and lets one paired iPhone control the Mac at a time.
 ///
@@ -40,6 +41,9 @@ import Observation
     let tracker: PresentationTracker
     private let store: any PairingStore
     private var listener: NWListener?
+    /// Whether the current listener uses peer-to-peer Wi-Fi.
+    private var listenerPeerToPeer = PeerToPeerSetting.isOn
+    private let log = Logger(subsystem: "me.shengtuo.macremote", category: "network")
     private var gate = ConnectionGate<ObjectIdentifier>()
     private var channels: [ObjectIdentifier: RemoteChannel] = [:]
     /// The paired device ID and name of each connection, from its hello.
@@ -99,6 +103,12 @@ import Observation
         promoted(id)
     }
 
+    /// Turns peer-to-peer Wi-Fi on or off for this Mac.
+    func setPeerToPeer(_ on: Bool) {
+        PeerToPeerSetting.isOn = on
+        updateListenerPeerToPeer()
+    }
+
     /// Runs `work` on the main actor, in the order of the calls.
     private nonisolated static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated(work) }
@@ -119,15 +129,33 @@ import Observation
     private func reloadKeys() {
         guard loadPairedDevices() else { return }
         // A new listener takes the new keys. Open connections stay.
+        restartListener()
+    }
+
+    private func restartListener() {
         listener?.cancel()
         listener = nil
         startListener()
     }
 
+    /// Restarts the listener when the peer-to-peer policy changes. While a session over the Wi-Fi network is
+    /// active, the listener does not use peer-to-peer, so the radio stays on the network channel.
+    private func updateListenerPeerToPeer() {
+        let activeIsPeerToPeer = gate.active.flatMap { channels[$0]?.usesPeerToPeer }
+        let wanted = PeerToPeerPolicy.listenerUsesPeerToPeer(
+            settingOn: PeerToPeerSetting.isOn, activeSessionIsPeerToPeer: activeIsPeerToPeer)
+        guard wanted != listenerPeerToPeer else { return }
+        listenerPeerToPeer = wanted
+        log.info(
+            "Listener peer-to-peer: \(wanted), active session peer-to-peer: \(String(describing: activeIsPeerToPeer))")
+        restartListener()
+    }
+
     private func startListener() {
         let keys = Dictionary(uniqueKeysWithValues: pairedDevices.map { ($0.id, $0.key) })
         do {
-            let listener = try NWListener(using: RemoteService.serverParameters(keys: keys, peerToPeer: true))
+            let listener = try NWListener(
+                using: RemoteService.serverParameters(keys: keys, peerToPeer: listenerPeerToPeer))
             listener.service = NWListener.Service(
                 type: RemoteService.bonjourType, txtRecord: RemoteService.txtRecord(macID: macID))
             listener.stateUpdateHandler = { [weak self, weak listener] state in
@@ -194,6 +222,7 @@ import Observation
                 injector.releaseAll()
                 tracker.stop()
                 status = .waiting
+                updateListenerPeerToPeer()
             }
             updateStandby()
         case .connecting, .ready:
@@ -335,6 +364,7 @@ import Observation
         channels[id]?.send(.welcome(macName: macName))
         status = .connected(deviceName: devices[id]?.name ?? "iPhone")
         updateStandby()
+        updateListenerPeerToPeer()
     }
 
     private func updateStandby() {

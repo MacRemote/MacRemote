@@ -9,6 +9,11 @@ public enum PeerToPeerPolicy {
     public static let infrastructureAttemptTimeout: Duration = .seconds(3)
     /// The timeout of all other attempts.
     public static let attemptTimeout: Duration = .seconds(10)
+    /// The title of the setting on both devices.
+    public static let settingTitle = "Peer-to-peer Wi-Fi"
+    /// The help text of the setting on both devices.
+    public static let settingHelp =
+        "Turn off if your Wi-Fi lets devices reach each other. This can make the pointer smoother."
 
     /// Tells if the Mac's listeners use peer-to-peer.
     ///
