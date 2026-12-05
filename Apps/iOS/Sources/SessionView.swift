@@ -14,6 +14,7 @@ struct SessionView: View {
     @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
     @State private var controller: GestureController?
     @State private var showsSettings = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 12) {
@@ -92,7 +93,7 @@ struct SessionView: View {
                 actionButton("Recenter", systemImage: "scope") { controller?.send(.recenter) }
                 switch model.mode {
                 case .presenter:
-                    actionButton("Black", systemImage: "rectangle.fill") { controller?.send(.blackScreen) }
+                    actionButton("Black", systemImage: "eye.slash") { controller?.send(.blackScreen) }
                     actionButton("Air Mouse", systemImage: "cursorarrow.motionlines") { switchMode(to: .airMouse) }
                 case .airMouse:
                     if controller?.rightClickArmed == true {
@@ -117,7 +118,10 @@ struct SessionView: View {
     }
 
     private func actionLabel(_ title: String, systemImage: String) -> some View {
+        // At accessibility text sizes three labels do not fit in one row: show the icons. VoiceOver still reads the
+        // titles.
         Label(title, systemImage: systemImage)
+            .labelStyle(ActionLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -211,6 +215,18 @@ struct SessionView: View {
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, rest)
             : String(format: "%02d:%02d", minutes, rest)
+    }
+}
+
+private struct ActionLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            Label(configuration).labelStyle(.iconOnly)
+        } else {
+            Label(configuration).labelStyle(.titleAndIcon)
+        }
     }
 }
 
