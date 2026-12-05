@@ -24,7 +24,7 @@ public struct MotionFallback: Sendable {
         isReady = true
     }
 
-    /// - Parameter bluetoothReady: Whether a Mac subscribed to the Bluetooth motion link.
+    /// - Parameter bluetoothReady: Whether the Mac confirmed the Bluetooth motion link.
     public func usesFallback(at time: TimeInterval, bluetoothReady: Bool) -> Bool {
         guard !isReady, !bluetoothReady, let firstHold else { return false }
         return time - firstHold >= Self.limit

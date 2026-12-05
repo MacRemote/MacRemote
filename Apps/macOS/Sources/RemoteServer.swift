@@ -57,6 +57,8 @@ import os
     private var motionSession: MotionSession?
     private var motionReceiver = MotionReceiver()
     private var motionReadySent = false
+    /// Whether the Mac confirmed the current Bluetooth subscription to the phone.
+    private var bluetoothReadySent = false
     private var bluetoothCentral: BluetoothMotionCentral?
     private var linkStatus = MotionLinkStatus()
     /// Refreshes ``motionLinks`` while a session is active, so that a link that stops drops off.
@@ -300,7 +302,7 @@ import os
             }
         case .motion(let packet):
             if let sample = motionSession?.open(packet) { receivedMotion(sample, via: .tcp, from: id) }
-        case .motionSetup, .motionReady:
+        case .motionSetup, .motionReady, .bluetoothReady:
             break
         case .command(let commandID, let command):
             Task {
@@ -404,10 +406,13 @@ import os
             channels[id]?.send(.motionSetup(port: port ?? 0, token: session.token, salt: salt))
         }
         motionLink = link
-        bluetoothCentral = BluetoothMotionCentral(name: session.bluetoothName) { [weak self] packet in
-            guard let self, let sample = motionSession?.open(packet) else { return }
-            receivedMotion(sample, via: .bluetooth, from: id)
-        }
+        bluetoothCentral = BluetoothMotionCentral(
+            name: session.bluetoothName,
+            onSubscribed: { [weak self] in self?.bluetoothReadySent = false },
+            onPacket: { [weak self] packet in
+                guard let self, let sample = motionSession?.open(packet) else { return }
+                receivedMotion(sample, via: .bluetooth, from: id)
+            })
         linkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshMotionLinks() }
         }
@@ -419,6 +424,7 @@ import os
         motionSession = nil
         motionReceiver = MotionReceiver()
         motionReadySent = false
+        bluetoothReadySent = false
         bluetoothCentral?.stop()
         bluetoothCentral = nil
         linkTimer?.invalidate()
@@ -434,6 +440,10 @@ import os
         if link == .udp, !motionReadySent {
             motionReadySent = true
             channels[id]?.send(.motionReady)
+        }
+        if link == .bluetooth, !bluetoothReadySent {
+            bluetoothReadySent = true
+            channels[id]?.send(.bluetoothReady)
         }
         linkStatus.received(via: link, at: ProcessInfo.processInfo.systemUptime)
         if !motionLinks.contains(link) { refreshMotionLinks() }

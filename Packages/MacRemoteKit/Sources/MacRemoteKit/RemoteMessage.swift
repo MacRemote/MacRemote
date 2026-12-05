@@ -21,6 +21,9 @@ public enum RemoteMessage: ChannelMessage {
     case motionSetup(port: UInt16, token: Data, salt: Data)
     /// Mac to iPhone: the first valid motion packet arrived over UDP.
     case motionReady
+    /// Mac to iPhone: a valid motion packet arrived over Bluetooth after the Mac subscribed. Only then does the
+    /// iPhone trust the Bluetooth link: any nearby device can subscribe.
+    case bluetoothReady
     /// iPhone to Mac: a sealed motion packet (``MotionSession``) on the TLS session. Only a last resort, when no
     /// UDP packet reaches the Mac. In presenter mode it moves the overlay pointer, in Air Mouse mode the cursor.
     case motion(Data)

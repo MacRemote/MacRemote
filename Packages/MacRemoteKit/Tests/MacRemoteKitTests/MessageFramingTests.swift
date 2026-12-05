@@ -9,6 +9,7 @@ struct MessageFramingTests {
         .motion(Data([1, 2, 3])),
         .motionSetup(port: 50000, token: Data(count: 8), salt: Data(count: 32)),
         .motionReady,
+        .bluetoothReady,
         .command(id: 1, .click(.left)),
         .command(id: 2, .slide(.next)),
         .command(id: 3, .slide(.previous)),

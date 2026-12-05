@@ -5,8 +5,8 @@ import Network
 /// Sends the sealed motion packets of one session to the Mac over UDP and over Bluetooth LE. The Mac applies the
 /// copy that arrives first, so a Wi-Fi stall does not stop the pointer.
 ///
-/// If the Mac does not confirm UDP within ``MotionFallback/limit`` of the first hold, and no Mac subscribed over
-/// Bluetooth, each packet also goes over the TLS session. UDP continues, so that the Mac can confirm it later. Without a UDP port (the Mac could not
+/// If the Mac does not confirm UDP within ``MotionFallback/limit`` of the first hold, and does not confirm Bluetooth
+/// either, each packet also goes over the TLS session. UDP continues, so that the Mac can confirm it later. Without a UDP port (the Mac could not
 /// open UDP), all packets go over the TLS session.
 @MainActor final class MotionSender {
     private let session: MotionSession
@@ -36,6 +36,11 @@ import Network
     /// The Mac confirmed a UDP packet.
     func ready() {
         fallback.ready()
+    }
+
+    /// The Mac confirmed a Bluetooth packet.
+    func bluetoothReady() {
+        bluetooth.confirm()
     }
 
     /// Sends one movement. `overTLS` sends the packet over the TLS session while the fallback is on.

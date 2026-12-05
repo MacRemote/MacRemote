@@ -96,9 +96,13 @@ import UIKit
         let old = channel
         channel = nil
         old?.cancel()
+        stopMotion()
+        if let newStatus { setStatus(newStatus) }
+    }
+
+    private func stopMotion() {
         motionSender?.stop()
         motionSender = nil
-        if let newStatus { setStatus(newStatus) }
     }
 
     private func setStatus(_ newStatus: Status) {
@@ -143,6 +147,8 @@ import UIKit
             startMotion(port: port, token: token, salt: salt)
         case .motionReady:
             motionSender?.ready()
+        case .bluetoothReady:
+            motionSender?.bluetoothReady()
         case .hello, .motion, .ping, .mode, .command, .tool, .resize, .button, .scroll:
             break
         }

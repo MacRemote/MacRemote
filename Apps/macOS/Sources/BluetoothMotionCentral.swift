@@ -14,14 +14,22 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
 
     private let log = Logger(subsystem: "me.shengtuo.macremote", category: "bluetooth")
     private let name: String
+    private let onSubscribed: @MainActor () -> Void
     private let onPacket: @MainActor (Data) -> Void
     private let service = CBUUID(string: BluetoothMotion.serviceUUID)
     private let characteristic = CBUUID(string: BluetoothMotion.characteristicUUID)
     private var manager: CBCentralManager?
     private var peripheral: CBPeripheral?
 
-    init(name: String, onPacket: @escaping @MainActor (Data) -> Void) {
+    /// - Parameters:
+    ///   - onSubscribed: Called after each subscription, also after a reconnect. The phone then waits for a new
+    ///     confirmation.
+    ///   - onPacket: Called with each notification value.
+    init(
+        name: String, onSubscribed: @escaping @MainActor () -> Void, onPacket: @escaping @MainActor (Data) -> Void
+    ) {
         self.name = name
+        self.onSubscribed = onSubscribed
         self.onPacket = onPacket
         super.init()
         manager = CBCentralManager(delegate: self, queue: .main)
@@ -105,8 +113,16 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
     ) {
         for characteristic in service.characteristics ?? [] where characteristic.uuid == self.characteristic {
             peripheral.setNotifyValue(true, for: characteristic)
-            log.notice("Bluetooth motion link ready")
         }
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+        error: (any Error)?
+    ) {
+        guard manager != nil, characteristic.isNotifying else { return }
+        log.notice("Bluetooth motion link ready")
+        MainActor.assumeIsolated { onSubscribed() }
     }
 
     func peripheral(
