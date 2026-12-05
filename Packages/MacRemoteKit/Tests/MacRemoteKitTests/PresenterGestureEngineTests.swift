@@ -268,9 +268,16 @@ struct PresenterGestureEngineTests {
         #expect(d.up(200, 300, at: 1.1) == [.slide(.next), .haptic(.tick)])
     }
 
+    /// iOS reports the radius in steps of about 12 pt. A flat thumb reports 36.3 pt.
+    @Test func flatThumbIsNotPalm() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0, radius: 36.3)
+        #expect(d.tick(0.35).first == .tool(.laser, locked: false))
+    }
+
     @Test func palmIgnored() {
         var d = Driver()
-        #expect(d.down(200, 300, at: 0, radius: 40).isEmpty)
+        #expect(d.down(200, 300, at: 0, radius: 60.5).isEmpty)
         #expect(d.tick(0.4).isEmpty)
         #expect(d.up(200, 300, at: 0.1).isEmpty)
     }

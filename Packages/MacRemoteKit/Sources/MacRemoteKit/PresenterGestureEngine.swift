@@ -27,8 +27,9 @@ public struct GestureThresholds: Sendable {
     public var edgeZone: CGFloat = 0.12
     /// A horizontal slide of this distance is one resize step.
     public var resizeStep: CGFloat = 24
-    /// A touch with a larger major radius is a palm.
-    public var palmRadius: CGFloat = 35
+    /// A touch with a larger major radius is a palm. iOS reports the radius in steps of about 12 pt (24.2, 36.3,
+    /// 48.4, 60.5). A thumb reports up to 48.4 pt; a palm reports more.
+    public var palmRadius: CGFloat = 50
 
     /// The values from the spec, before device tuning.
     public static let standard = GestureThresholds()
