@@ -25,6 +25,10 @@ import UIKit
     @ObservationIgnored var onStatusChange: ((Status) -> Void)?
 
     private var channel: RemoteChannel?
+    /// The pairing key and the peer-to-peer value of the current attempt, for the motion link.
+    private var sessionKey: SymmetricKey?
+    private var sessionPeerToPeer = false
+    private var motionSender: MotionSender?
     private var timeoutTask: Task<Void, Never>?
 
     var isConnected: Bool {
@@ -40,6 +44,8 @@ import UIKit
     ) {
         end(with: nil)
         self.macID = macID
+        sessionKey = key
+        sessionPeerToPeer = peerToPeer
         let parameters = RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: peerToPeer)
         let channel = RemoteChannel(connection: NWConnection(to: endpoint, using: parameters))
         self.channel = channel
@@ -71,6 +77,17 @@ import UIKit
         channel?.send(message)
     }
 
+    /// Starts a new hold of pointer motion.
+    func holdStarted() {
+        motionSender?.holdStarted()
+    }
+
+    /// Sends one pointer movement of the current hold. The client drops it when it does not control the Mac.
+    func sendMotion(_ delta: PointerDelta) {
+        guard isConnected, let motionSender else { return }
+        motionSender.send(delta) { [weak self] packet in self?.channel?.send(.motion(packet)) }
+    }
+
     func disconnect() {
         end(with: .idle)
     }
@@ -81,6 +98,8 @@ import UIKit
         let old = channel
         channel = nil
         old?.cancel()
+        motionSender?.stop()
+        motionSender = nil
         if let newStatus { setStatus(newStatus) }
     }
 
@@ -122,11 +141,24 @@ import UIKit
             setStatus(.inUse(byDeviceName: "another iPhone"))
         case .result(let id, let failure):
             onResult?(id, failure)
-        case .motionSetup, .motionReady:
-            // The motion link comes in the next change.
-            break
+        case .motionSetup(let port, let token, let salt):
+            startMotion(port: port, token: token, salt: salt)
+        case .motionReady:
+            motionSender?.ready()
         case .hello, .motion, .ping, .mode, .command, .tool, .resize, .button, .scroll:
             break
         }
+    }
+
+    /// Opens the UDP motion link of a new session, with the values that the Mac sent over TLS.
+    private func startMotion(port: UInt16, token: Data, salt: Data) {
+        guard token.count == MotionSession.tokenLength, salt.count == MotionSession.saltLength,
+            let port = NWEndpoint.Port(rawValue: port), port != .any, let host = channel?.remoteHost,
+            let key = sessionKey
+        else { return }
+        motionSender?.stop()
+        motionSender = MotionSender(
+            session: MotionSession(pairingKey: key, token: token, salt: salt), host: host, port: port,
+            peerToPeer: sessionPeerToPeer)
     }
 }

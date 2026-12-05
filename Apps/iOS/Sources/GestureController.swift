@@ -44,8 +44,8 @@ import Observation
 
     /// Starts motion updates, result handling and the expiry timer. Call it when the screen appears.
     func start(sensitivity: Double) {
-        let streamer = MotionStreamer { _ in
-            // The motion link comes in the next change.
+        let streamer = MotionStreamer { [weak self] delta in
+            self?.client.sendMotion(delta)
         }
         streamer.mapper.sensitivity = sensitivity
         streamer.start()
@@ -194,7 +194,12 @@ import Observation
             case .resize(let tool, let steps):
                 client.send(.resize(tool, steps: steps))
             case .motion(let on):
-                if on { streamer?.begin() } else { streamer?.end() }
+                if on {
+                    client.holdStarted()
+                    streamer?.begin()
+                } else {
+                    streamer?.end()
+                }
             case .haptic(let haptic):
                 haptics.play(haptic)
             case .hint(let hint):
