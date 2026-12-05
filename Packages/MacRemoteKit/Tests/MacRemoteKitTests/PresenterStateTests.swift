@@ -55,4 +55,15 @@ struct PresenterStateTests {
         #expect(state.sizeLevel(.laser) == 9)
         #expect(state.sizeLevel(.spotlight) == 0)
     }
+
+    /// A recenter is a jump: the overlay draws it at once, with no glide.
+    @Test func recenterCountsAJump() {
+        var state = PresenterState(sizeLevels: [:])
+        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let before = state.jumps
+        state.movePointer(dx: 5, dy: 5, in: bounds)
+        #expect(state.jumps == before)
+        state.recenter(in: bounds)
+        #expect(state.jumps == before + 1)
+    }
 }

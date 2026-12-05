@@ -47,6 +47,8 @@ import os
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
     private let injector: InputInjector
+    /// Moves the cursor in Air Mouse mode once per display frame.
+    private let cursor: CursorMover
     /// The overlay display and the slide target.
     let tracker: PresentationTracker
     private let store: any PairingStore
@@ -69,6 +71,7 @@ import os
         macName: String
     ) {
         self.injector = injector
+        cursor = CursorMover(injector: injector)
         self.tracker = tracker
         defer {
             // The pointer stays on the overlay display: a new display starts with the pointer at its center.
@@ -234,6 +237,7 @@ import os
                 // The session ended: the overlay tool must not stay on screen, and no button stays down.
                 presenterState.reset()
                 injector.releaseAll()
+                cursor.stop()
                 tracker.stop()
                 stopMotion()
                 status = .waiting
@@ -281,8 +285,12 @@ import os
         case .hello, .ping, .welcome, .inUse, .released, .result:
             break
         case .button(let button, let down):
-            // A release always applies, so that no button stays down after a mode change.
-            if mode == .airMouse || !down { injector.setButton(button, down: down) }
+            // A release always applies, so that no button stays down after a mode change. The cursor goes to the
+            // target first, so that the button acts where the phone points.
+            if mode == .airMouse || !down {
+                cursor.snapToTarget()
+                injector.setButton(button, down: down)
+            }
         case .scroll(let dy):
             if mode == .airMouse { injector.scroll(dy: dy) }
         case .mode(let mode):
@@ -293,6 +301,7 @@ import os
                 presenterState.reset()
             case .presenter:
                 injector.releaseAll()
+                cursor.stop()
             }
         case .motion(let packet):
             if let sample = motionSession?.open(packet) { receivedMotion(sample, overUDP: false, from: id) }
@@ -322,14 +331,16 @@ import os
             tracker.refresh()
             return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
+            cursor.snapToTarget()
             injector.click(button)
         case .doubleClick:
+            cursor.snapToTarget()
             injector.doubleClick()
         case .recenter:
             let frame = tracker.overlayFrame
             switch mode {
             case .presenter: presenterState.recenter(in: frame)
-            case .airMouse: injector.movePointer(to: CGPoint(x: frame.midX, y: frame.midY))
+            case .airMouse: cursor.moveTo(CGPoint(x: frame.midX, y: frame.midY))
             }
         }
         return nil
@@ -363,6 +374,7 @@ import os
         mode = .presenter
         presenterState.reset()
         injector.releaseAll()
+        cursor.stop()
         tracker.start()
         presenterState.recenter(in: tracker.overlayFrame)
     }
@@ -425,7 +437,7 @@ import os
         case .presenter:
             presenterState.movePointer(dx: delta.dx, dy: delta.dy, in: tracker.overlayFrame)
         case .airMouse:
-            injector.movePointer(by: delta)
+            cursor.move(by: delta)
         }
     }
 

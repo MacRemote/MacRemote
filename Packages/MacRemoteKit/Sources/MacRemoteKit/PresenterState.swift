@@ -15,6 +15,9 @@ public struct PresenterState: Sendable, Equatable {
     public private(set) var sizeLevels: [PresenterTool: Int]
     /// The overlay pointer, in global display coordinates (origin at the top left of the main display).
     public private(set) var pointer: CGPoint = .zero
+    /// A count that rises each time the pointer jumps (a recenter). The overlay draws a jump at once, with no
+    /// glide.
+    public private(set) var jumps = 0
 
     public init(sizeLevels: [PresenterTool: Int] = [:]) {
         self.sizeLevels = sizeLevels.mapValues(Self.clamp)
@@ -55,6 +58,7 @@ public struct PresenterState: Sendable, Equatable {
     /// Moves the pointer to the center of `bounds`.
     public mutating func recenter(in bounds: CGRect) {
         pointer = CGPoint(x: bounds.midX, y: bounds.midY)
+        jumps &+= 1
     }
 
     /// Hides the tool at the end of a session. Sizes and the pointer stay.
