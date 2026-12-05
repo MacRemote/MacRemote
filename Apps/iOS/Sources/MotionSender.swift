@@ -2,14 +2,16 @@ import Foundation
 import MacRemoteKit
 import Network
 
-/// Sends the sealed motion packets of one session to the Mac over UDP.
+/// Sends the sealed motion packets of one session to the Mac over UDP and over Bluetooth LE. The Mac applies the
+/// copy that arrives first, so a Wi-Fi stall does not stop the pointer.
 ///
-/// If the Mac does not confirm UDP within ``MotionFallback/limit`` of the first hold, each packet also goes over
-/// the TLS session. UDP continues, so that the Mac can confirm it later. Without a UDP port (the Mac could not
+/// If the Mac does not confirm UDP within ``MotionFallback/limit`` of the first hold, and no Mac subscribed over
+/// Bluetooth, each packet also goes over the TLS session. UDP continues, so that the Mac can confirm it later. Without a UDP port (the Mac could not
 /// open UDP), all packets go over the TLS session.
 @MainActor final class MotionSender {
     private let session: MotionSession
     private let connection: NWConnection?
+    private let bluetooth: BluetoothMotionPeripheral
     private var totals = MotionTotals()
     private var fallback = MotionFallback()
 
@@ -22,6 +24,7 @@ import Network
             NWConnection(host: host, port: $0, using: RemoteService.motionParameters(peerToPeer: peerToPeer))
         }
         connection?.start(queue: DispatchQueue(label: "MacRemote.MotionSender"))
+        bluetooth = BluetoothMotionPeripheral(name: session.bluetoothName)
     }
 
     /// Starts a new hold. Hold IDs count from 1 in each session, and each session has its own key.
@@ -38,15 +41,18 @@ import Network
     /// Sends one movement. `overTLS` sends the packet over the TLS session while the fallback is on.
     func send(_ delta: PointerDelta, overTLS: (Data) -> Void) {
         let packet = session.seal(totals.add(delta))
+        bluetooth.send(packet)
         guard let connection else {
             overTLS(packet)
             return
         }
         connection.send(content: packet, completion: .idempotent)
-        if fallback.usesFallback(at: ProcessInfo.processInfo.systemUptime) { overTLS(packet) }
+        let now = ProcessInfo.processInfo.systemUptime
+        if fallback.usesFallback(at: now, bluetoothReady: bluetooth.isReady) { overTLS(packet) }
     }
 
     func stop() {
         connection?.cancel()
+        bluetooth.stop()
     }
 }
