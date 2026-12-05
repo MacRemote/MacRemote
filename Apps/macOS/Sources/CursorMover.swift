@@ -15,6 +15,8 @@ import QuartzCore
     private var smoother = PointerSmoother(settings: PointerSmoother.Settings(filters: false))
     private var target: CGPoint?
     private var lastPosted: CGPoint?
+    /// The position posted before ``lastPosted``. The current location can still show it for a short time.
+    private var previousPosted: CGPoint?
     private var ticker: FrameTicker?
 
     init(injector: InputInjector) {
@@ -36,16 +38,19 @@ import QuartzCore
             CGPoint(x: base.x + delta.dx, y: base.y + delta.dy), to: injector.displayBounds())
         target = moved
         smoother.setTarget(moved, at: now)
-        if ticker == nil {
+        // A still hand sends zero movement: no frames while the cursor is at the target.
+        if ticker == nil, moved != lastPosted {
             ticker = FrameTicker(view: nil) { [weak self] time in self?.frame(at: time) }
         }
     }
 
     /// Puts the cursor on the target at once, for example before a click, so that the click lands where the phone
-    /// points.
-    func snapToTarget() {
-        guard let target, !realMouseMoved() else { return }
+    /// points. Returns the target, or `nil` when the real mouse has the cursor. Post the click at this point: the
+    /// current location can still show the gliding position.
+    @discardableResult func snapToTarget() -> CGPoint? {
+        guard let target, !realMouseMoved() else { return nil }
         moveTo(target)
+        return target
     }
 
     /// Puts the cursor at `point` at once.
@@ -61,6 +66,7 @@ import QuartzCore
         ticker = nil
         target = nil
         lastPosted = nil
+        previousPosted = nil
     }
 
     private func frame(at time: TimeInterval) {
@@ -80,12 +86,17 @@ import QuartzCore
 
     private func post(_ point: CGPoint) {
         injector.movePointer(to: point)
+        previousPosted = lastPosted
         lastPosted = point
     }
 
+    /// True when the real cursor is away from the last two posted positions. A posted move takes some time to show
+    /// in the current location, so a fast glide must not look like a real mouse move.
     private func realMouseMoved() -> Bool {
         guard let lastPosted else { return false }
         let real = injector.currentLocation()
-        return hypot(real.x - lastPosted.x, real.y - lastPosted.y) > Self.realMoveDistance
+        return [lastPosted, previousPosted].compactMap(\.self).allSatisfy {
+            hypot(real.x - $0.x, real.y - $0.y) > Self.realMoveDistance
+        }
     }
 }

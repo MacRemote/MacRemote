@@ -34,9 +34,11 @@ import MacRemoteKit
 
     /// Makes the last left click a double click: one down and up pair with click state 2. The first tap of a double
     /// tap already sent the first click (click state 1), like a real mouse.
-    func doubleClick() {
+    /// `point` is the cursor target, or `nil` for the current location. A posted move can take some time to show in
+    /// the current location, so the caller gives the target when it has one.
+    func doubleClick(at point: CGPoint? = nil) {
         guard AccessibilityAccess.isGranted else { return }
-        let location = currentLocation()
+        let location = point ?? currentLocation()
         for type in [CGEventType.leftMouseDown, .leftMouseUp] {
             let event = CGEvent(
                 mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
@@ -46,12 +48,12 @@ import MacRemoteKit
     }
 
     /// Presses or releases a mouse button, for a drag. ``releaseAll()`` releases a button that stays down.
-    func setButton(_ button: MouseButton, down: Bool) {
+    func setButton(_ button: MouseButton, down: Bool, at point: CGPoint? = nil) {
         guard AccessibilityAccess.isGranted, pressedButtons.contains(button) != down else { return }
         let (downType, upType, cgButton) = Self.events(for: button)
         CGEvent(
-            mouseEventSource: source, mouseType: down ? downType : upType, mouseCursorPosition: currentLocation(),
-            mouseButton: cgButton)?
+            mouseEventSource: source, mouseType: down ? downType : upType,
+            mouseCursorPosition: point ?? currentLocation(), mouseButton: cgButton)?
             .post(tap: .cghidEventTap)
         if down { pressedButtons.insert(button) } else { pressedButtons.remove(button) }
     }
@@ -71,10 +73,10 @@ import MacRemoteKit
             .post(tap: .cghidEventTap)
     }
 
-    /// Clicks at the current pointer location.
-    func click(_ button: MouseButton) {
+    /// Clicks at `point`, or at the current pointer location when `point` is `nil`.
+    func click(_ button: MouseButton, at point: CGPoint? = nil) {
         guard AccessibilityAccess.isGranted else { return }
-        let location = currentLocation()
+        let location = point ?? currentLocation()
         let (down, up, cgButton) = Self.events(for: button)
         for type in [down, up] {
             let event = CGEvent(
