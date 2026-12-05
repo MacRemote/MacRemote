@@ -2,27 +2,27 @@ import MacRemoteKit
 import SwiftUI
 import UIKit
 
-/// The touch area of the presenter screen. It sends every touch to the controller, and it runs a display link
-/// while a finger is down, so that a hold can start without movement.
-struct PresenterSurface: UIViewRepresentable {
+/// The touch area of the session screen, in presenter and Air Mouse mode. It sends every touch to the controller,
+/// and it runs a display link while the gesture engine needs ticks, so that a hold can start without movement.
+struct TouchSurface: UIViewRepresentable {
     let controller: GestureController
 
-    func makeUIView(context: Context) -> PresenterTouchView {
-        let view = PresenterTouchView()
+    func makeUIView(context: Context) -> TouchSurfaceView {
+        let view = TouchSurfaceView()
         view.controller = controller
         return view
     }
 
-    func updateUIView(_ view: PresenterTouchView, context: Context) {
+    func updateUIView(_ view: TouchSurfaceView, context: Context) {
         view.controller = controller
     }
 
-    static func dismantleUIView(_ view: PresenterTouchView, coordinator: ()) {
+    static func dismantleUIView(_ view: TouchSurfaceView, coordinator: ()) {
         view.stopTracking()
     }
 }
 
-final class PresenterTouchView: UIView {
+final class TouchSurfaceView: UIView {
     var controller: GestureController?
 
     private var displayLink: CADisplayLink?

@@ -30,6 +30,25 @@ private struct Driver {
 }
 
 struct AirMouseGestureEngineTests {
+    /// The session screen shows what the thumb does now.
+    @Test func activityFollowsTheGesture() {
+        var d = Driver()
+        #expect(d.engine.activity == nil)
+        _ = d.down(200, 300, at: 0)
+        #expect(d.engine.activity == nil)
+        _ = d.tick(0.31)
+        #expect(d.engine.activity == .moving)
+        _ = d.up(200, 300, at: 0.5)
+        #expect(d.engine.activity == nil)
+        _ = d.down(200, 300, at: 1)
+        _ = d.up(200, 300, at: 1.05)
+        _ = d.down(200, 300, at: 1.1)
+        _ = d.tick(1.41)
+        #expect(d.engine.activity == .dragging)
+        _ = d.up(200, 300, at: 1.5)
+        #expect(d.engine.activity == nil)
+    }
+
     /// A palm or a second finger is not tracked: the surface then needs no display link.
     @Test func onlyTheFirstFingerIsTracked() {
         var d = Driver()
@@ -228,6 +247,27 @@ struct AirMouseGestureEngineTests {
         #expect(outputs.isEmpty)
     }
 
+    /// The thumb drifts 11 pt while it waits for the hold. A slow drift is not a scroll: the hold still starts.
+    @Test func slowDriftBeforeTheHoldStillHolds() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        var outputs: [GestureOutput] = []
+        for i in 1...11 {
+            outputs += d.move(200, 300 - CGFloat(i), at: Double(i) * 0.025)
+        }
+        outputs += d.tick(0.31)
+        #expect(!outputs.contains { if case .scroll = $0 { true } else { false } })
+        #expect(outputs.contains(.motion(true)))
+    }
+
+    /// A slow sideways drift before the hold does not spend the touch either.
+    @Test func slowSidewaysDriftBeforeTheHoldStillHolds() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        _ = d.move(212, 300, at: 0.25)
+        #expect(d.tick(0.31).contains(.motion(true)))
+    }
+
     /// iOS reports the radius in steps of about 12 pt. A flat thumb reports 36.3 pt.
     @Test func flatThumbIsNotPalm() {
         var d = Driver()
@@ -243,5 +283,45 @@ struct AirMouseGestureEngineTests {
         #expect(d.down(100, 100, at: 1.02, touch: 2).isEmpty)
         #expect(d.up(100, 100, at: 1.05, touch: 2).isEmpty)
         #expect(d.up(200, 300, at: 1.08) == [.click(.left), .haptic(.tick)])
+    }
+
+    /// An armed tap right after a left click is a right click, not a double click.
+    @Test func armedSecondTapIsARightClick() {
+        var d = Driver()
+        #expect(d.tap(at: 0) == [.click(.left), .haptic(.tick)])
+        d.engine.rightClickArmed = true
+        #expect(d.tap(at: 0.15) == [.click(.right), .haptic(.tick)])
+        #expect(!d.engine.rightClickArmed)
+    }
+
+    /// A tap soon after a right click is a left click: the right click does not start a double click.
+    @Test func tapAfterARightClickIsALeftClick() {
+        var d = Driver()
+        d.engine.rightClickArmed = true
+        #expect(d.tap(at: 0) == [.click(.right), .haptic(.tick)])
+        #expect(d.tap(at: 0.15) == [.click(.left), .haptic(.tick)])
+    }
+
+    /// During a hold, a diagonal thumb slide does nothing either.
+    @Test func holdIgnoresDiagonalSlide() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        _ = d.tick(0.31)
+        var outputs = d.move(240, 260, at: 0.35)
+        outputs += d.move(280, 220, at: 0.4)
+        #expect(outputs.isEmpty)
+        #expect(d.engine.activity == .moving)
+    }
+
+    /// A drag that moved still releases the button when the thumb lifts.
+    @Test func dragEndsAfterAMove() {
+        var d = Driver()
+        _ = d.tap(at: 0)
+        _ = d.down(200, 300, at: 0.15)
+        #expect(d.tick(0.46).contains(.button(.left, down: true)))
+        #expect(d.move(230, 260, at: 0.6).isEmpty)
+        let outputs = d.up(230, 260, at: 0.8)
+        #expect(outputs.contains(.button(.left, down: false)))
+        #expect(outputs.contains(.motion(false)))
     }
 }

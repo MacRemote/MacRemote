@@ -21,12 +21,17 @@ import Observation
     private(set) var banner: String?
     /// The round trip of the last command that succeeded.
     private(set) var lastRoundTrip: Duration?
-    /// The control mode. It selects the gesture engine.
-    private(set) var mode: RemoteMode
+    /// The control mode. It selects the gesture engine. The app model keeps it: the controller only reads it.
+    var mode: RemoteMode { modeSource() }
     /// Air Mouse: true when the next tap is a right click.
     private(set) var rightClickArmed = false
+    /// Air Mouse: what the current hold does, or `nil`.
+    private(set) var airActivity: AirMouseActivity?
 
     @ObservationIgnored private let client: RemoteClient
+    @ObservationIgnored private let modeSource: () -> RemoteMode
+    /// Stores a new mode and tells the Mac. Called by ``setMode(_:)`` after the engines changed.
+    @ObservationIgnored private let modeChanged: (RemoteMode) -> Void
     @ObservationIgnored private var engine = PresenterGestureEngine()
     @ObservationIgnored private var airEngine = AirMouseGestureEngine()
     @ObservationIgnored private var tracker = CommandTracker()
@@ -37,9 +42,10 @@ import Observation
     /// Called after each slide command, so that the session timer can start.
     @ObservationIgnored var onSlide: (() -> Void)?
 
-    init(client: RemoteClient, mode: RemoteMode) {
+    init(client: RemoteClient, mode: @escaping () -> RemoteMode, modeChanged: @escaping (RemoteMode) -> Void) {
         self.client = client
-        self.mode = mode
+        modeSource = mode
+        self.modeChanged = modeChanged
     }
 
     /// Starts motion updates, result handling and the expiry timer. Call it when the screen appears.
@@ -129,8 +135,8 @@ import Observation
 
     // MARK: Modes
 
-    /// Changes the gesture engine. Call it before the mode message goes to the Mac, so that a drag releases its
-    /// button in the old mode. The Mac hides the presenter tool in Air Mouse mode.
+    /// Changes the gesture engine, then the mode. The engine changes before the mode message goes to the Mac, so
+    /// that a drag releases its button in the old mode. The Mac hides the presenter tool in Air Mouse mode.
     func setMode(_ mode: RemoteMode) {
         guard mode != self.mode else { return }
         resetGestures()
@@ -141,7 +147,7 @@ import Observation
         }
         airEngine.rightClickArmed = false
         rightClickArmed = false
-        self.mode = mode
+        modeChanged(mode)
     }
 
     /// Air Mouse: makes the next tap a right click, or cancels that.
@@ -189,6 +195,7 @@ import Observation
         guard !outputs.isEmpty else { return }
         defer {
             if rightClickArmed != airEngine.rightClickArmed { rightClickArmed = airEngine.rightClickArmed }
+            if airActivity != airEngine.activity { airActivity = airEngine.activity }
         }
         for output in outputs {
             switch output {

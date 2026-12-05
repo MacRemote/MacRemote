@@ -5,8 +5,13 @@ import Foundation
 public struct AirMouseThresholds: Sendable {
     /// A tap ends within this time.
     public var tapDuration: TimeInterval = 0.25
-    /// A tap moves less than this distance. Before a hold, a longer vertical movement is a scroll.
+    /// A tap moves less than this distance. Before a hold, a longer vertical movement is a scroll when it is fast
+    /// enough (``scrollMinSpeed``).
     public var slop: CGFloat = 10
+    /// Before a hold, a movement past the slop is a scroll (or a sideways slide) only at this average speed from
+    /// touch down, in points per second. A slower drift, for example 11 pt while the thumb waits for the hold, can
+    /// still become a hold.
+    public var scrollMinSpeed: Double = 100
     /// A second tap or a drag starts within this time after a tap ends.
     public var doubleTapWindow: TimeInterval = 0.3
     /// A second tap starts within this distance of the first tap.
@@ -30,6 +35,14 @@ public struct AirMouseThresholds: Sendable {
 
     /// The values from the spec, before device tuning.
     public static let standard = AirMouseThresholds()
+}
+
+/// What an Air Mouse hold does now, for the session screen.
+public enum AirMouseActivity: Equatable, Sendable {
+    /// The pointer follows the phone.
+    case moving
+    /// The left button is down and the pointer follows the phone.
+    case dragging
 }
 
 /// Turns the touches on the surface into Air Mouse actions: click, double click, pointer motion, scroll and drag.
@@ -91,6 +104,15 @@ public struct AirMouseGestureEngine: Sendable {
     /// True while the engine follows a finger. A palm or a second finger does not count.
     public var isTracking: Bool { tracked != nil }
 
+    /// What the current hold does, or `nil` when no hold is active.
+    public var activity: AirMouseActivity? {
+        switch phase {
+        case .holding: .moving
+        case .dragging: .dragging
+        case .idle, .pending, .scrolling, .coasting, .spent: nil
+        }
+    }
+
     /// True while the engine needs ``tick(time:)`` calls: a touch can become a hold, or the content coasts.
     public var needsTicks: Bool {
         switch phase {
@@ -133,7 +155,12 @@ public struct AirMouseGestureEngine: Sendable {
         case .pending(let pending):
             let dx = point.x - pending.origin.x
             let dy = point.y - pending.origin.y
-            guard hypot(dx, dy) > thresholds.slop else { return startHold(pending, time: time) }
+            let distance = hypot(dx, dy)
+            guard distance > thresholds.slop else { return startHold(pending, time: time) }
+            let elapsed = max(time - pending.start, 0.001)
+            guard Double(distance) / elapsed >= thresholds.scrollMinSpeed else {
+                return startHold(pending, time: time)
+            }
             guard abs(dy) >= abs(dx) else {
                 phase = .spent
                 return []
