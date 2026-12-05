@@ -44,9 +44,8 @@ import MacRemoteKit
     private func handle(_ rate: RotationRate, at timestamp: TimeInterval) {
         defer { lastTimestamp = timestamp }
         guard isHolding, let lastTimestamp else { return }
-        let delta = mapper.delta(for: rate, interval: timestamp - lastTimestamp)
-        if delta.dx != 0 || delta.dy != 0 {
-            send(delta)
-        }
+        // A still hand sends zero movement too. Thus the Mac sees a steady stream, and a gap means a Wi-Fi stall,
+        // not a still hand: a movement from rest does not glide.
+        send(mapper.delta(for: rate, interval: timestamp - lastTimestamp))
     }
 }

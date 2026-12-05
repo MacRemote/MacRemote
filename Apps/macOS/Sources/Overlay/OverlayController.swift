@@ -14,7 +14,7 @@ import QuartzCore
     private var smoother = PointerSmoother(settings: PointerSmoother.Settings(filters: true))
     /// The look of the shown tool, without its point, and its display.
     private var shown: (look: OverlayLook, displayID: CGDirectDisplayID)?
-    private var lastPointer: CGPoint?
+    private var lastMoves = 0
     private var lastJumps = 0
     private var ticker: FrameTicker?
 
@@ -68,7 +68,6 @@ import QuartzCore
         guard let tool = state.tool, let displayID = server.tracker.resolved?.displayID else {
             stopFrames()
             shown = nil
-            lastPointer = nil
             for panel in panels { panel.render(nil) }
             return
         }
@@ -91,10 +90,11 @@ import QuartzCore
         let jumped = shown == nil || shown?.displayID != displayID || state.jumps != lastJumps
         if jumped {
             smoother.snap(to: state.pointer, at: now)
-        } else if state.pointer != lastPointer {
+        } else if state.moves != lastMoves {
+            // Each motion message counts, also one with no movement, so that a still hand is not a gap.
             smoother.setTarget(state.pointer, at: now)
         }
-        lastPointer = state.pointer
+        lastMoves = state.moves
         lastJumps = state.jumps
         shown = (look, displayID)
         if jumped { draw(at: now) }

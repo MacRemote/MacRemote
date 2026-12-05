@@ -18,6 +18,9 @@ public struct PresenterState: Sendable, Equatable {
     /// A count that rises each time the pointer jumps (a recenter). The overlay draws a jump at once, with no
     /// glide.
     public private(set) var jumps = 0
+    /// A count that rises with each motion message, also one that does not move the pointer. The overlay uses it to
+    /// tell a still hand from a Wi-Fi stall.
+    public private(set) var moves = 0
 
     public init(sizeLevels: [PresenterTool: Int] = [:]) {
         self.sizeLevels = sizeLevels.mapValues(Self.clamp)
@@ -50,6 +53,7 @@ public struct PresenterState: Sendable, Equatable {
 
     /// Moves the pointer. The pointer stays in `bounds`.
     public mutating func movePointer(dx: Double, dy: Double, in bounds: CGRect) {
+        moves &+= 1
         pointer = CGPoint(
             x: min(max(pointer.x + dx, bounds.minX), bounds.maxX),
             y: min(max(pointer.y + dy, bounds.minY), bounds.maxY))

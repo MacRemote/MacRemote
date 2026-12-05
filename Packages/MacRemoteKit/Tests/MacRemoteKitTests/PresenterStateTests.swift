@@ -66,4 +66,15 @@ struct PresenterStateTests {
         state.recenter(in: bounds)
         #expect(state.jumps == before + 1)
     }
+
+    /// Each motion message counts, also one that does not move the pointer (a still hand). The overlay uses the
+    /// count to tell a still hand from a Wi-Fi stall.
+    @Test func everyMoveCounts() {
+        var state = PresenterState(sizeLevels: [:])
+        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let before = state.moves
+        state.movePointer(dx: 0, dy: 0, in: bounds)
+        state.movePointer(dx: 3, dy: 0, in: bounds)
+        #expect(state.moves == before + 2)
+    }
 }
