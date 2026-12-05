@@ -28,21 +28,19 @@ struct MenuPanel: View {
             lookSection
             if !isAccessGranted { accessRow }
             Text("Share the entire screen. A single shared window does not show the pointer.")
-                .font(.mrSmall)
-                .foregroundStyle(Color.mr.text3)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             divider
             devicesSection
             divider
             settingsSection
             Button("Quit MacRemote") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(MRButtonStyle(.ghost))
+                .buttonStyle(.borderless)
                 .keyboardShortcut("q")
         }
-        .font(.mrBody)
         .padding(16)
         .frame(width: 320)
-        .background(Color.mr.background)
         .background(WindowReader(reference: panelWindow))
         .task {
             // Accessibility access and the screens change outside the app, so read them again while the panel shows.
@@ -64,14 +62,14 @@ struct MenuPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 StatusDot(color: statusColor)
-                Text(statusText).foregroundStyle(Color.mr.text).lineLimit(2)
+                Text(statusText).font(.headline).lineLimit(2)
             }
             if let motionText {
-                Text(motionText).font(.mrSmall).foregroundStyle(Color.mr.text3)
+                Text(motionText).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(server.standbyDevices) { device in
                 Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
-                    .buttonStyle(MRButtonStyle(.ghost))
+                    .buttonStyle(.glass)
             }
         }
     }
@@ -109,7 +107,7 @@ struct MenuPanel: View {
 
     private var lookSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MRSectionLabel("pointer look")
+            sectionTitle("Pointer Look")
             row("Laser color") {
                 Picker("Laser color", selection: $laserColor) {
                     ForEach(OverlayLookSettings.LaserColor.allCases) { color in
@@ -131,37 +129,37 @@ struct MenuPanel: View {
 
     private var accessRow: some View {
         HStack {
-            Text("Accessibility access is off").font(.mrSmall).foregroundStyle(Color.mr.danger)
+            Label("Accessibility access is off", systemImage: "exclamationmark.triangle.fill")
+                .font(.callout)
+                .foregroundStyle(.red)
             Spacer()
             Button("Grant") { AccessibilityAccess.request() }
-                .buttonStyle(MRButtonStyle(.primary))
+                .buttonStyle(.glassProminent)
                 .fixedSize()
         }
         .padding(10)
-        .mrCard(cornerRadius: 9)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var devicesSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            MRSectionLabel("paired devices")
+            sectionTitle("Paired Devices")
             if server.pairedDevices.isEmpty {
-                Text("No iPhone is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
+                Text("No iPhone is paired.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(server.pairedDevices) { device in
                 HStack {
                     Text(device.name).lineLimit(1)
                     Spacer()
-                    Button("Remove") { server.removePairing(deviceID: device.id) }
-                        .buttonStyle(.plain)
-                        .mrLabelStyle()
-                        .foregroundStyle(Color.mr.danger)
+                    Button("Remove", role: .destructive) { server.removePairing(deviceID: device.id) }
+                        .buttonStyle(.borderless)
                 }
             }
             Button("Pair New iPhone…") {
                 openWindow(id: PairingWindow.id)
                 NSApplication.shared.activate()
             }
-            .buttonStyle(MRButtonStyle(.primary))
+            .buttonStyle(.glassProminent)
         }
     }
 
@@ -185,8 +183,8 @@ struct MenuPanel: View {
                         server.setPeerToPeer($0)
                     }))
             Text(PeerToPeerPolicy.settingHelp)
-                .font(.mrSmall)
-                .foregroundStyle(Color.mr.text3)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -194,12 +192,16 @@ struct MenuPanel: View {
     // MARK: Helpers
 
     private var divider: some View {
-        Rectangle().fill(Color.mr.line).frame(height: 1)
+        Divider()
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.headline).foregroundStyle(.secondary)
     }
 
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
         HStack {
-            Text(title).font(.mrSmall).foregroundStyle(Color.mr.text2)
+            Text(title).foregroundStyle(.secondary)
             Spacer()
             control()
                 .labelsHidden()
@@ -262,9 +264,9 @@ struct MenuPanel: View {
 
     private var statusColor: Color {
         switch server.status {
-        case .connected: Color.mr.accent
-        case .failed: Color.mr.danger
-        case .starting, .waiting: Color.mr.text3
+        case .connected: Color.accentColor
+        case .failed: Color.red
+        case .starting, .waiting: Color.secondary
         }
     }
 }

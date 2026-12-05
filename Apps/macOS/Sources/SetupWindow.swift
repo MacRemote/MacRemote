@@ -18,13 +18,13 @@ struct SetupWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Set Up MacRemote").font(.mrTitle).foregroundStyle(Color.mr.text)
+            Text("Set Up MacRemote").font(.title2.bold())
 
             item(1, done: isAccessGranted, title: "Accessibility access") {
                 Text("MacRemote needs it to change slides and to move the pointer.")
                 if !isAccessGranted {
                     Button("Grant Access…") { AccessibilityAccess.request() }
-                        .buttonStyle(MRButtonStyle(.primary))
+                        .buttonStyle(.glassProminent)
                         .fixedSize()
                 }
             }
@@ -43,7 +43,7 @@ struct SetupWindow: View {
                     openWindow(id: PairingWindow.id)
                     NSApplication.shared.activate()
                 }
-                .buttonStyle(MRButtonStyle(.ghost))
+                .buttonStyle(.glass)
                 .fixedSize()
             }
 
@@ -53,14 +53,13 @@ struct SetupWindow: View {
                     UserDefaults.standard.set(true, forKey: Self.completedKey)
                     dismissWindow(id: Self.id)
                 }
-                .buttonStyle(MRButtonStyle(.primary))
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.defaultAction)
                 .fixedSize()
             }
         }
-        .font(.mrBody)
         .padding(24)
         .frame(width: 420)
-        .background(Color.mr.background)
         .task {
             // The user grants access in System Settings, so check it again each second.
             while !Task.isCancelled {
@@ -75,19 +74,19 @@ struct SetupWindow: View {
     ) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
-                Circle().strokeBorder(done == true ? Color.mr.accent : Color.mr.line, lineWidth: 1)
+                Circle().strokeBorder(done == true ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: 1)
                 if done == true {
-                    Image(systemName: "checkmark").foregroundStyle(Color.mr.accent)
+                    Image(systemName: "checkmark").foregroundStyle(.tint)
                 } else {
-                    Text("\(number)").font(.mrSmall).foregroundStyle(Color.mr.text2)
+                    Text("\(number)").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).foregroundStyle(Color.mr.text)
+                Text(title).font(.headline)
                 content()
-                    .font(.mrSmall)
-                    .foregroundStyle(Color.mr.text2)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
     }
