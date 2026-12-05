@@ -288,8 +288,7 @@ import os
             // A release always applies, so that no button stays down after a mode change. The cursor goes to the
             // target first, so that the button acts where the phone points.
             if mode == .airMouse || !down {
-                cursor.snapToTarget()
-                injector.setButton(button, down: down)
+                injector.setButton(button, down: down, at: cursor.snapToTarget())
             }
         case .scroll(let dy):
             if mode == .airMouse { injector.scroll(dy: dy) }
@@ -331,11 +330,9 @@ import os
             tracker.refresh()
             return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
-            cursor.snapToTarget()
-            injector.click(button)
+            injector.click(button, at: cursor.snapToTarget())
         case .doubleClick:
-            cursor.snapToTarget()
-            injector.doubleClick()
+            injector.doubleClick(at: cursor.snapToTarget())
         case .recenter:
             let frame = tracker.overlayFrame
             switch mode {
@@ -405,9 +402,10 @@ import os
         let link = MotionLink(session: session, peerToPeer: listenerPeerToPeer) { [weak self] sample in
             self?.receivedMotion(sample, overUDP: true, from: id)
         }
+        // Port 0 tells the phone that UDP is not available: it sends motion over the TLS session.
         link.start { [weak self] port in
             guard let self, gate.active == id else { return }
-            channels[id]?.send(.motionSetup(port: port, token: session.token, salt: salt))
+            channels[id]?.send(.motionSetup(port: port ?? 0, token: session.token, salt: salt))
         }
         motionLink = link
     }

@@ -25,9 +25,8 @@ import UIKit
     @ObservationIgnored var onStatusChange: ((Status) -> Void)?
 
     private var channel: RemoteChannel?
-    /// The pairing key and the peer-to-peer value of the current attempt, for the motion link.
+    /// The pairing key of the current attempt, for the motion link.
     private var sessionKey: SymmetricKey?
-    private var sessionPeerToPeer = false
     private var motionSender: MotionSender?
     private var timeoutTask: Task<Void, Never>?
 
@@ -45,7 +44,6 @@ import UIKit
         end(with: nil)
         self.macID = macID
         sessionKey = key
-        sessionPeerToPeer = peerToPeer
         let parameters = RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: peerToPeer)
         let channel = RemoteChannel(connection: NWConnection(to: endpoint, using: parameters))
         self.channel = channel
@@ -150,15 +148,19 @@ import UIKit
         }
     }
 
-    /// Opens the UDP motion link of a new session, with the values that the Mac sent over TLS.
+    /// Opens the UDP motion link of a new session, with the values that the Mac sent over TLS. Port 0 means that
+    /// the Mac has no UDP: motion goes over the TLS session.
     private func startMotion(port: UInt16, token: Data, salt: Data) {
         guard token.count == MotionSession.tokenLength, salt.count == MotionSession.saltLength,
-            let port = NWEndpoint.Port(rawValue: port), port != .any, let host = channel?.remoteHost,
-            let key = sessionKey
+            let channel, let host = channel.remoteHost, let key = sessionKey
         else { return }
+        // A second setup of the same session must not restart the hold IDs: the nonces would repeat.
+        guard token != motionSender?.token else { return }
         motionSender?.stop()
+        // UDP uses peer-to-peer only when the session does. The attempt can allow peer-to-peer and still run over
+        // the Wi-Fi network; then peer-to-peer would only stall the radio.
         motionSender = MotionSender(
-            session: MotionSession(pairingKey: key, token: token, salt: salt), host: host, port: port,
-            peerToPeer: sessionPeerToPeer)
+            session: MotionSession(pairingKey: key, token: token, salt: salt), host: host,
+            port: port == 0 ? nil : NWEndpoint.Port(rawValue: port), peerToPeer: channel.usesPeerToPeer)
     }
 }

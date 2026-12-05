@@ -16,6 +16,9 @@ import Network
     private let onSample: (MotionSample) -> Void
     private var senders: [NWConnection] = []
     private var isStopped = false
+    /// True after `onReady` ran. The setup goes to the phone once: a second setup with the same key would restart
+    /// the phone's hold IDs, and the nonces would repeat.
+    private var reported = false
 
     init(session: MotionSession, peerToPeer: Bool, onSample: @escaping (MotionSample) -> Void) {
         self.session = session
@@ -23,16 +26,29 @@ import Network
         listener = try? NWListener(using: RemoteService.motionParameters(peerToPeer: peerToPeer))
     }
 
-    /// Starts the listener. `onReady` gets the UDP port when the listener is ready.
-    func start(onReady: @escaping @MainActor (UInt16) -> Void) {
-        guard let listener else { return }
+    /// Starts the listener. `onReady` runs once: with the UDP port when the listener is ready, or with `nil` when
+    /// the listener cannot start.
+    func start(onReady: @escaping @MainActor (UInt16?) -> Void) {
+        let report: @MainActor (UInt16?) -> Void = { [weak self] port in
+            guard let self, !self.isStopped, !self.reported else { return }
+            self.reported = true
+            onReady(port)
+        }
+        guard let listener else {
+            report(nil)
+            return
+        }
         let session = session
         let queue = queue
-        listener.stateUpdateHandler = { [weak self, weak listener] state in
-            guard case .ready = state, let port = listener?.port?.rawValue else { return }
-            Self.onMain {
-                guard let self, !self.isStopped else { return }
-                onReady(port)
+        listener.stateUpdateHandler = { [weak listener] state in
+            switch state {
+            case .ready:
+                let port = listener?.port?.rawValue
+                Self.onMain { report(port) }
+            case .failed:
+                Self.onMain { report(nil) }
+            default:
+                break
             }
         }
         listener.newConnectionHandler = { [weak self] connection in
