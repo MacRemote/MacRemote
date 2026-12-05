@@ -27,6 +27,16 @@ import UIKit
     private(set) var isReconnecting = false
     /// The Mac that the user wants a session with. `nil` means no session.
     private(set) var targetMacID: String?
+    /// The control mode of the session screen.
+    private(set) var mode: RemoteMode = .presenter
+    /// The time of the first slide command of the session, or `nil`. It stays during a reconnect and a mode change.
+    private(set) var sessionStart: Date?
+
+    /// True while the session screen shows.
+    var isSessionScreen: Bool {
+        if case .session = screen { return true }
+        return false
+    }
 
     let browser = MacBrowser()
     let client = RemoteClient()
@@ -87,6 +97,17 @@ import UIKit
         screen = .nearby
     }
 
+    /// Starts the session timer at the first slide command.
+    func slideSent() {
+        if sessionStart == nil { sessionStart = Date() }
+    }
+
+    /// Changes the control mode and tells the Mac.
+    func setMode(_ mode: RemoteMode) {
+        self.mode = mode
+        if client.isConnected { client.send(.mode(mode)) }
+    }
+
     /// Ends the session. The app does not connect again by itself until the user picks a Mac.
     func disconnect() {
         autoConnect = false
@@ -124,6 +145,8 @@ import UIKit
 
     private func stopSession() {
         targetMacID = nil
+        mode = .presenter
+        sessionStart = nil
         isReconnecting = false
         retryTask?.cancel()
         retryTask = nil
@@ -153,6 +176,8 @@ import UIKit
         switch status {
         case .connected, .inUse:
             if let macID = client.macID { rejections.connected(macID: macID) }
+            // The Mac starts each session in presenter mode.
+            if client.isConnected, mode != .presenter { client.send(.mode(mode)) }
             screen = .session
             isReconnecting = false
             notice = nil

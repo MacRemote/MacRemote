@@ -107,7 +107,8 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
         connection: NWConnection(
             host: "127.0.0.1", port: sessionPort.withLock { $0! },
             using: RemoteService.clientParameters(deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", key: phone.key)))
-    client.start(onState: { state in if state == .ready { client.send(.slide(.next)) } }, onMessage: { _ in })
+    client.start(
+        onState: { state in if state == .ready { client.send(.command(id: 1, .slide(.next))) } }, onMessage: { _ in })
     defer { client.cancel() }
-    #expect(await waitFor { received.withLock { $0 } == [.slide(.next)] })
+    #expect(await waitFor { received.withLock { $0 } == [.command(id: 1, .slide(.next))] })
 }

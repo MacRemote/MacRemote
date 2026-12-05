@@ -7,6 +7,7 @@ import MacRemoteKit
 @MainActor final class InputInjector {
     private static let rightArrowKey: CGKeyCode = 124
     private static let leftArrowKey: CGKeyCode = 123
+    private static let bKey: CGKeyCode = 11
 
     private let source = CGEventSource(stateID: .hidSystemState)
     /// The part of the movement that is smaller than one point. It is added to the next movement,
@@ -45,7 +46,21 @@ import MacRemoteKit
     /// Presses the right arrow key (next) or the left arrow key (previous).
     func pressSlideKey(_ direction: SlideDirection) {
         guard AccessibilityAccess.isGranted else { return }
-        let key = direction == .next ? Self.rightArrowKey : Self.leftArrowKey
+        pressKey(direction == .next ? Self.rightArrowKey : Self.leftArrowKey)
+    }
+
+    /// Presses the B key. Keynote, PowerPoint and Google Slides make the slides black, or show them again.
+    func pressBlackScreenKey() {
+        guard AccessibilityAccess.isGranted else { return }
+        pressKey(Self.bKey)
+    }
+
+    /// The bounds of the main display, in global display coordinates.
+    func mainDisplayBounds() -> CGRect {
+        CGDisplayBounds(CGMainDisplayID())
+    }
+
+    private func pressKey(_ key: CGKeyCode) {
         for isDown in [true, false] {
             CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown)?.post(tap: .cghidEventTap)
         }
