@@ -63,4 +63,17 @@ struct MotionPacketTests {
         #expect(a.salt != b.salt)
         #expect(a.session.token != b.session.token)
     }
+
+    @Test func bluetoothNameIs16Hex() {
+        #expect(session.bluetoothName.count == 16)
+        #expect(session.bluetoothName.allSatisfy { "0123456789abcdef".contains($0) })
+    }
+
+    /// Each session advertises its own Bluetooth name, so the Mac connects only to the phone of its session.
+    @Test func bluetoothNameDiffersPerSession() {
+        let same = MotionSession(pairingKey: pairingKey, token: token, salt: salt)
+        let other = MotionSession(pairingKey: pairingKey, token: token, salt: Data(repeating: 8, count: 32))
+        #expect(same.bluetoothName == session.bluetoothName)
+        #expect(other.bluetoothName != session.bluetoothName)
+    }
 }

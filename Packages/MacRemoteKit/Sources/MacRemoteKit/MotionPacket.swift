@@ -36,11 +36,19 @@ public struct MotionSession: Sendable {
 
     /// The session token. It tells the Mac which session a packet belongs to.
     public let token: Data
+    /// The Bluetooth name that the phone advertises in this session: 16 hex characters from the pairing key and
+    /// the salt. The Mac connects only to the phone with this name. A new session has a new name, so the name
+    /// does not identify the phone over time.
+    public let bluetoothName: String
     private let key: SymmetricKey
+    private static let bluetoothNameInfo = Data("macremote-ble-name".utf8)
 
     public init(pairingKey: SymmetricKey, token: Data, salt: Data) {
         self.token = token
         key = HKDF<SHA256>.deriveKey(inputKeyMaterial: pairingKey, salt: salt, info: Self.info, outputByteCount: 32)
+        let name = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: pairingKey, salt: salt, info: Self.bluetoothNameInfo, outputByteCount: 8)
+        bluetoothName = name.withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
     }
 
     /// Makes a session with a random token and a random salt. The Mac sends both to the phone over TLS.
