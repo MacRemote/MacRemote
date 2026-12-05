@@ -40,6 +40,13 @@ public struct PairingResponder: Sendable {
         self.nonce = nonce
     }
 
+    /// The pairing that the user allowed, while the Mac waits for the iPhone's confirmation. The Mac accepts its key
+    /// already (``PendingPairings``).
+    public var allowedResult: PairingResult? {
+        if case .awaitingConfirmation(let result, _) = state { return result }
+        return nil
+    }
+
     /// Handles a message from the iPhone.
     public mutating func receive(_ message: PairingMessage) throws(PairingError) -> Step {
         switch (state, message) {

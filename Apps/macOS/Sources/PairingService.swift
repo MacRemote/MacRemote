@@ -22,6 +22,11 @@ import Observation
     /// Called on the main actor after the user allowed a pairing and the iPhone confirmed it. Returns `false` when
     /// the Mac cannot store the pairing.
     var onPaired: ((PairingRecord) -> Bool)?
+    /// Called on the main actor after the user allowed a pairing, before the iPhone confirms it.
+    var onAllowed: ((PairingRecord) -> Void)?
+    /// Called on the main actor with the device ID when the iPhone sent a wrong confirmation: the Mac must not
+    /// accept the allowed key any longer.
+    var onRefused: ((String) -> Void)?
 
     private let macID: String
     private let macName: String
@@ -77,6 +82,7 @@ import Observation
             let reply = try responder.decide(allow: allow)
             self.responder = responder
             if allow {
+                if let result = responder.allowedResult { onAllowed?(PairingRecord(result)) }
                 channel?.send(reply)
                 state = .confirming(deviceName: deviceName)
                 startTimeout(PairingTimeout.step)
@@ -113,7 +119,14 @@ import Observation
                 Self.onMain {
                     guard let self, let incoming, incoming === self.channel else { return }
                     switch state {
-                    case .failed, .rejected, .cancelled: self.fail("The iPhone closed the connection.")
+                    case .failed, .rejected, .cancelled:
+                        if case .confirming = self.state {
+                            self.fail(
+                                "The iPhone did not confirm. If it connects in the next minute, the pairing is complete."
+                            )
+                        } else {
+                            self.fail("The iPhone closed the connection.")
+                        }
                     case .connecting, .ready: break
                     }
                 }
@@ -148,6 +161,10 @@ import Observation
                 }
             }
         } catch {
+            // A wrong confirmation: the allowed key must not open a session later.
+            if case .confirming = state, let result = responder.allowedResult {
+                onRefused?(PairingRecord(result).id)
+            }
             fail("The pairing failed. Try again on the iPhone.")
         }
     }
@@ -167,7 +184,9 @@ import Observation
             sendFinal(.denied)
             state = .waiting(note: "The pairing timed out.")
         } else if case .confirming = state {
-            fail("The iPhone did not finish the pairing. Try again on the iPhone.")
+            // The iPhone can have stored the key and lost only its confirmation: its first session in the next
+            // minute completes the pairing (PendingPairings).
+            fail("The iPhone did not confirm. If it connects in the next minute, the pairing is complete.")
         } else {
             fail("The pairing timed out.")
         }

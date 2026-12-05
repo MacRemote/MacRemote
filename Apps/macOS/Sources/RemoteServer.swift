@@ -61,6 +61,8 @@ import os
     private var bluetoothReadySent = false
     private var bluetoothCentral: BluetoothMotionCentral?
     private var linkStatus = MotionLinkStatus()
+    /// Allowed pairings that the iPhone did not confirm yet. The listener accepts their keys too.
+    private var pendingPairings = PendingPairings()
 
     init(
         injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
@@ -88,19 +90,36 @@ import os
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 self?.closeExpiredConnections()
+                self?.removeExpiredPairings()
             }
         }
     }
 
-    /// Stores a new pairing and accepts its key from now on. Returns `false` when the Keychain cannot store it.
+    /// The user allowed a pairing. The Mac accepts its key now, and stores it after the iPhone's confirmation or
+    /// first session (``PendingPairings``).
+    func allowPairing(_ record: PairingRecord) {
+        pendingPairings.allowed(record, at: ProcessInfo.processInfo.systemUptime)
+        restartListener()
+    }
+
+    /// Stores a confirmed pairing and accepts its key from now on. Returns `false` when the Keychain cannot store it:
+    /// then the Mac no longer accepts the key.
     func addPairing(_ record: PairingRecord) -> Bool {
+        _ = pendingPairings.keep(id: record.id)
         do {
             try store.save(record)
         } catch {
+            restartListener()
             return false
         }
         reloadKeys()
         return true
+    }
+
+    /// The iPhone sent a wrong confirmation for an allowed pairing. The Mac no longer accepts its key.
+    func refusePairing(deviceID: String) {
+        guard pendingPairings.keep(id: deviceID) != nil else { return }
+        restartListener()
     }
 
     /// Deletes a pairing and closes the connections of that device.
@@ -170,7 +189,9 @@ import os
     }
 
     private func startListener() {
-        let keys = Dictionary(uniqueKeysWithValues: pairedDevices.map { ($0.id, $0.key) })
+        let keys = Dictionary(
+            (pairedDevices + pendingPairings.records).map { ($0.id, $0.key) },
+            uniquingKeysWith: { _, pending in pending })
         do {
             let listener = try NWListener(
                 using: RemoteService.serverParameters(keys: keys, peerToPeer: listenerPeerToPeer))
@@ -253,6 +274,10 @@ import os
     private func handle(_ message: RemoteMessage, from id: ObjectIdentifier) {
         if case .hello(let version, let deviceID, let deviceName) = message {
             // The TLS key already proves that the device is paired. The ID must be a paired ID too.
+            if let record = pendingPairings.keep(id: deviceID) {
+                // The first session of a pairing whose confirmation did not arrive.
+                _ = addPairing(record)
+            }
             guard pairedDevices.contains(where: { $0.id == deviceID }) else {
                 channels[id]?.cancel()
                 return
@@ -459,6 +484,10 @@ import os
         standbyDevices = gate.standby.compactMap { id in
             devices[id].map { StandbyDevice(id: $0.id, name: $0.name) }
         }
+    }
+
+    private func removeExpiredPairings() {
+        if !pendingPairings.removeExpired(at: ProcessInfo.processInfo.systemUptime).isEmpty { restartListener() }
     }
 
     private func closeExpiredConnections() {

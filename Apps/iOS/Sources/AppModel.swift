@@ -148,6 +148,9 @@ import UIKit
             reconnect.reset()
             attempt = 0
             attemptSession()
+        } else {
+            // Browse results that arrived while the app was not active can start the auto-connect now.
+            browserChanged()
         }
     }
 

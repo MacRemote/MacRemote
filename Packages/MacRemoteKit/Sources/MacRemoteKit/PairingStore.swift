@@ -128,14 +128,20 @@ public final class KeychainPairingStore: PairingStore {
         return record
     }
 
+    /// Replaces the item of the record in place, or adds it. A failed save keeps the old record.
     public func save(_ record: PairingRecord) throws(PairingStoreError) {
-        remove(id: record.id)
         guard let data = try? JSONEncoder().encode(record) else { throw PairingStoreError(status: errSecParam) }
         var query = baseQuery
         query[kSecAttrAccount as String] = record.id
-        query[kSecValueData as String] = data
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            query.merge(attributes) { _, new in new }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw PairingStoreError(status: status) }
     }
 

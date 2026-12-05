@@ -224,3 +224,13 @@ private func runUntilDecision(
     _ = try initiator.receive(challenge)
     #expect(initiator.timeout == PairingTimeout.decision + PairingTimeout.step)
 }
+
+/// After Allow, the Mac gets the result at once, so that it can accept the key before the confirmation.
+@Test func allowedResultWaitsForTheConfirmation() throws {
+    var initiator = makeInitiator()
+    var responder = makeResponder()
+    _ = try runUntilDecision(&initiator, &responder)
+    #expect(responder.allowedResult == nil)
+    _ = try responder.decide(allow: true)
+    #expect(responder.allowedResult?.peerID == "6B29FC40-CA47-1067-B31D-00DD010662DA")
+}
