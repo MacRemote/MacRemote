@@ -19,7 +19,8 @@ struct SessionNotice: View {
             if showsProgress { ProgressView() }
             Text(text).font(.body).multilineTextAlignment(.center)
             Button("Cancel") { model.disconnect() }
-                .buttonStyle(.glass)
+                // Not a glass button: the panel is glass already, and glass on glass is hard to read.
+                .buttonStyle(.bordered)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
