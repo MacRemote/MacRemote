@@ -138,8 +138,11 @@ import UIKit
             setStatus(.connected(macName: macName))
         case .inUse(let name):
             timeoutTask?.cancel()
+            stopMotion()
             setStatus(.inUse(byDeviceName: name))
         case .released:
+            // A phone on standby sends no motion. The Mac sends a new setup when it gives control back.
+            stopMotion()
             setStatus(.inUse(byDeviceName: "another iPhone"))
         case .result(let id, let failure):
             onResult?(id, failure)
