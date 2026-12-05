@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import MacRemoteKit
 
@@ -13,6 +14,8 @@ import MacRemoteKit
     /// The part of the movement that is smaller than one point. It is added to the next movement,
     /// so slow and precise movements are not lost to rounding.
     private var remainder = CGPoint.zero
+    /// The mouse buttons that MacRemote pressed and did not release yet.
+    private(set) var pressedButtons: Set<MouseButton> = []
 
     /// Moves the pointer from its current location. The pointer stays on a display.
     func movePointer(by delta: PointerDelta) {
@@ -43,26 +46,58 @@ import MacRemoteKit
         }
     }
 
-    /// Presses the right arrow key (next) or the left arrow key (previous).
-    func pressSlideKey(_ direction: SlideDirection) {
-        guard AccessibilityAccess.isGranted else { return }
-        pressKey(direction == .next ? Self.rightArrowKey : Self.leftArrowKey)
+    /// Presses the right arrow key (next) or the left arrow key (previous) in the slide app.
+    /// Returns the reason when the key cannot reach the app.
+    func pressSlideKey(_ direction: SlideDirection, to target: ResolvedTarget?) async -> String? {
+        await pressKey(direction == .next ? Self.rightArrowKey : Self.leftArrowKey, to: target)
     }
 
-    /// Presses the B key. Keynote, PowerPoint and Google Slides make the slides black, or show them again.
-    func pressBlackScreenKey() {
-        guard AccessibilityAccess.isGranted else { return }
-        pressKey(Self.bKey)
+    /// Presses the B key in the slide app. Keynote, PowerPoint and Google Slides make the slides black, or show
+    /// them again. Returns the reason when the key cannot reach the app.
+    func pressBlackScreenKey(to target: ResolvedTarget?) async -> String? {
+        await pressKey(Self.bKey, to: target)
     }
 
-    /// The bounds of the main display, in global display coordinates.
-    func mainDisplayBounds() -> CGRect {
-        CGDisplayBounds(CGMainDisplayID())
+    /// Releases each mouse button that MacRemote holds, for example when the connection drops during a drag.
+    func releaseAll() {
+        let location = currentLocation()
+        for button in pressedButtons {
+            let (type, cgButton): (CGEventType, CGMouseButton) =
+                switch button {
+                case .left: (.leftMouseUp, .left)
+                }
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)?
+                .post(tap: .cghidEventTap)
+        }
+        pressedButtons.removeAll()
     }
 
-    private func pressKey(_ key: CGKeyCode) {
+    /// Sends a key down and up to the target app, without a change of focus. A browser comes to the front first,
+    /// because a browser tab ignores keys while the browser is in the background. Without a known target, the key
+    /// goes to the front app.
+    private func pressKey(_ key: CGKeyCode, to target: ResolvedTarget?) async -> String? {
+        guard let target, target.app != nil || target.bundleID != nil else {
+            post(key) { $0.post(tap: .cghidEventTap) }
+            return nil
+        }
+        guard let app = target.app, let running = NSRunningApplication(processIdentifier: app.pid),
+            !running.isTerminated
+        else { return "The slide app is not running." }
+        if BrowserList.needsActivation(app.bundleID), !running.isActive {
+            // macOS can refuse or delay the activation. Wait up to 0.3 s for the browser to come to the front.
+            running.activate()
+            for _ in 0..<6 where !running.isActive {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard running.isActive else { return "Could not bring \(app.name) to the front." }
+        }
+        post(key) { $0.postToPid(app.pid) }
+        return nil
+    }
+
+    private func post(_ key: CGKeyCode, with send: (CGEvent) -> Void) {
         for isDown in [true, false] {
-            CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown)?.post(tap: .cghidEventTap)
+            if let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown) { send(event) }
         }
     }
 

@@ -36,6 +36,8 @@ import Observation
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
     private let injector: InputInjector
+    /// The overlay display and the slide target.
+    let tracker: PresentationTracker
     private let store: any PairingStore
     private var listener: NWListener?
     private var gate = ConnectionGate<ObjectIdentifier>()
@@ -44,8 +46,19 @@ import Observation
     private var devices: [ObjectIdentifier: (id: String, name: String)] = [:]
     private var expiryTask: Task<Void, Never>?
 
-    init(injector: InputInjector, store: any PairingStore, macID: String, macName: String) {
+    init(
+        injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
+        macName: String
+    ) {
         self.injector = injector
+        self.tracker = tracker
+        defer {
+            // The pointer stays on the overlay display: a new display starts with the pointer at its center.
+            tracker.onDisplayChange = { [weak self] in
+                guard let self, gate.active != nil else { return }
+                presenterState.recenter(in: self.tracker.overlayFrame)
+            }
+        }
         self.store = store
         self.macID = macID
         self.macName = macName
@@ -176,8 +189,10 @@ import Observation
             if let next {
                 promoted(next)
             } else if wasActive {
-                // The session ended: the overlay tool must not stay on screen.
+                // The session ended: the overlay tool must not stay on screen, and no button stays down.
                 presenterState.reset()
+                injector.releaseAll()
+                tracker.stop()
                 status = .waiting
             }
             updateStandby()
@@ -228,12 +243,15 @@ import Observation
         case .pointerDelta(let dx, let dy):
             switch mode {
             case .presenter:
-                presenterState.movePointer(dx: dx, dy: dy, in: injector.mainDisplayBounds())
+                presenterState.movePointer(dx: dx, dy: dy, in: tracker.overlayFrame)
             case .airMouse:
                 injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
             }
         case .command(let commandID, let command):
-            channels[id]?.send(.result(id: commandID, failure: run(command)))
+            Task {
+                let failure = await run(command)
+                channels[id]?.send(.result(id: commandID, failure: failure))
+            }
         case .tool(let tool, let locked):
             presenterState.apply(tool: tool, locked: locked)
         case .resize(let tool, let steps):
@@ -243,17 +261,19 @@ import Observation
     }
 
     /// Runs a command. Returns the reason when it cannot run.
-    private func run(_ command: RemoteCommand) -> String? {
+    private func run(_ command: RemoteCommand) async -> String? {
         guard AccessibilityAccess.isGranted else { return Self.accessibilityOffReason }
         switch command {
         case .slide(let direction):
-            injector.pressSlideKey(direction)
+            tracker.refresh()
+            return await injector.pressSlideKey(direction, to: tracker.resolved)
         case .blackScreen:
-            injector.pressBlackScreenKey()
+            tracker.refresh()
+            return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
             injector.click(button)
         case .recenter:
-            presenterState.recenter(in: injector.mainDisplayBounds())
+            presenterState.recenter(in: tracker.overlayFrame)
         }
         return nil
     }
@@ -285,7 +305,9 @@ import Observation
     private func resetSession() {
         mode = .presenter
         presenterState.reset()
-        presenterState.recenter(in: injector.mainDisplayBounds())
+        injector.releaseAll()
+        tracker.start()
+        presenterState.recenter(in: tracker.overlayFrame)
     }
 
     private var activeName: String? {
