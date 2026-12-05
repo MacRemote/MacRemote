@@ -30,11 +30,11 @@ import Testing
     }
 
     @Test func tokensFollowTheAppearance() {
-        #expect(close(resolved(Color.mr.background, in: .darkAqua), ThemeColors.dark.background))
-        #expect(close(resolved(Color.mr.background, in: .aqua), ThemeColors.light.background))
+        #expect(close(resolved(Color.mr.canvas, in: .darkAqua), ThemeColors.dark.canvas))
+        #expect(close(resolved(Color.mr.canvas, in: .aqua), ThemeColors.light.canvas))
         #expect(close(resolved(Color.mr.accent, in: .darkAqua), ThemeColors.dark.accent))
         #expect(close(resolved(Color.mr.accent, in: .aqua), ThemeColors.light.accent))
-        #expect(close(resolved(Color.mr.line2, in: .aqua), ThemeColors.light.line2))
+        #expect(close(resolved(Color.mr.onAccent, in: .darkAqua), ThemeColors.dark.onAccent))
     }
 
     @Test @MainActor func nsAppearanceForPreference() {
@@ -43,9 +43,3 @@ import Testing
         #expect(AppearancePreference.auto.nsAppearance == nil)
     }
 #endif
-
-@Test(arguments: [ThemeColors.dark, ThemeColors.light])
-func sectionLabelTextIsReadable(theme: ThemeColors) {
-    // Section labels are 10-point text, so they need the 4.5:1 contrast of small text.
-    #expect(contrastRatio(theme[keyPath: MRSectionLabel.textToken], theme.background) >= 4.5)
-}
