@@ -16,6 +16,14 @@ import os
         case failed(String)
     }
 
+    /// The link that carries the motion of the active session.
+    enum MotionTransport: Equatable {
+        case none
+        case udp
+        /// No UDP packet reaches the Mac. The phone sends motion over the TLS session.
+        case tcpFallback
+    }
+
     /// A paired iPhone that is connected but waits for control.
     struct StandbyDevice: Equatable, Identifiable {
         let id: String
@@ -33,6 +41,8 @@ import os
     private(set) var standbyDevices: [StandbyDevice] = []
     /// The control mode of the active session.
     private(set) var mode: RemoteMode = .presenter
+    /// The motion link of the active session.
+    private(set) var motionTransport: MotionTransport = .none
     /// The presenter tool state of the active session. The overlay draws it.
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
@@ -49,6 +59,10 @@ import os
     /// The paired device ID and name of each connection, from its hello.
     private var devices: [ObjectIdentifier: (id: String, name: String)] = [:]
     private var expiryTask: Task<Void, Never>?
+    private var motionLink: MotionLink?
+    private var motionSession: MotionSession?
+    private var motionReceiver = MotionReceiver()
+    private var motionReadySent = false
 
     init(
         injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
@@ -221,6 +235,7 @@ import os
                 presenterState.reset()
                 injector.releaseAll()
                 tracker.stop()
+                stopMotion()
                 status = .waiting
                 updateListenerPeerToPeer()
             }
@@ -279,8 +294,9 @@ import os
             case .presenter:
                 injector.releaseAll()
             }
-        case .motion, .motionSetup, .motionReady:
-            // The motion link comes in the next change.
+        case .motion(let packet):
+            if let sample = motionSession?.open(packet) { receivedMotion(sample, overUDP: false, from: id) }
+        case .motionSetup, .motionReady:
             break
         case .command(let commandID, let command):
             Task {
@@ -361,6 +377,56 @@ import os
         status = .connected(deviceName: devices[id]?.name ?? "iPhone")
         updateStandby()
         updateListenerPeerToPeer()
+        startMotion(for: id)
+    }
+
+    // MARK: Motion
+
+    /// Opens the UDP motion link of a new active session and sends its setup to the phone.
+    private func startMotion(for id: ObjectIdentifier) {
+        stopMotion()
+        guard let deviceID = devices[id]?.id, let key = pairedDevices.first(where: { $0.id == deviceID })?.key
+        else { return }
+        let (session, salt) = MotionSession.random(pairingKey: key)
+        motionSession = session
+        // The motion link follows the peer-to-peer rule of the session listener.
+        let link = MotionLink(session: session, peerToPeer: listenerPeerToPeer) { [weak self] sample in
+            self?.receivedMotion(sample, overUDP: true, from: id)
+        }
+        link.start { [weak self] port in
+            guard let self, gate.active == id else { return }
+            channels[id]?.send(.motionSetup(port: port, token: session.token, salt: salt))
+        }
+        motionLink = link
+    }
+
+    private func stopMotion() {
+        motionLink?.stop()
+        motionLink = nil
+        motionSession = nil
+        motionReceiver = MotionReceiver()
+        motionReadySent = false
+        motionTransport = .none
+    }
+
+    private func receivedMotion(_ sample: MotionSample, overUDP: Bool, from id: ObjectIdentifier) {
+        guard gate.active == id else { return }
+        if overUDP {
+            if !motionReadySent {
+                motionReadySent = true
+                channels[id]?.send(.motionReady)
+            }
+            motionTransport = .udp
+        } else if motionTransport != .udp {
+            motionTransport = .tcpFallback
+        }
+        guard let delta = motionReceiver.receive(sample) else { return }
+        switch mode {
+        case .presenter:
+            presenterState.movePointer(dx: delta.dx, dy: delta.dy, in: tracker.overlayFrame)
+        case .airMouse:
+            injector.movePointer(by: delta)
+        }
     }
 
     private func updateStandby() {

@@ -66,10 +66,21 @@ struct MenuPanel: View {
                 StatusDot(color: statusColor)
                 Text(statusText).foregroundStyle(Color.mr.text).lineLimit(2)
             }
+            if let motionText {
+                Text(motionText).font(.mrSmall).foregroundStyle(Color.mr.text3)
+            }
             ForEach(server.standbyDevices) { device in
                 Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
                     .buttonStyle(MRButtonStyle(.ghost))
             }
+        }
+    }
+
+    private var motionText: String? {
+        switch server.motionTransport {
+        case .none: nil
+        case .udp: "Motion: UDP"
+        case .tcpFallback: "Motion: TCP (fallback)"
         }
     }
 
