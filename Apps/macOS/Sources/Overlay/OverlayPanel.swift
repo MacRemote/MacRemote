@@ -7,7 +7,10 @@ import QuartzCore
 final class OverlayPanel: NSPanel {
     let displayID: UInt32
 
-    private let laserLayer = CAShapeLayer()
+    /// The laser: a soft glow under a bright core. Both are a little transparent, so the slide shows through.
+    private let laserLayer = CALayer()
+    private let laserGlow = CAGradientLayer()
+    private let laserCore = CAGradientLayer()
     private let spotlightLayer = CAShapeLayer()
     private let ringLayer = CAShapeLayer()
     private var look: OverlayLook?
@@ -38,7 +41,7 @@ final class OverlayPanel: NSPanel {
         container.isGeometryFlipped = true
         root.addSublayer(container)
         let scale = screen.backingScaleFactor
-        for layer in [root, container, spotlightLayer, ringLayer, laserLayer] {
+        for layer in [root, container, spotlightLayer, ringLayer, laserLayer, laserGlow, laserCore] {
             layer.contentsScale = scale
         }
 
@@ -46,14 +49,30 @@ final class OverlayPanel: NSPanel {
         ringLayer.fillColor = nil
         ringLayer.strokeColor = NSColor.white.withAlphaComponent(0.35).cgColor
         ringLayer.lineWidth = 2
-        laserLayer.shadowOffset = .zero
-        laserLayer.shadowOpacity = 0.8
+        for gradient in [laserGlow, laserCore] {
+            gradient.type = .radial
+            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+            gradient.endPoint = CGPoint(x: 1, y: 1)
+            laserLayer.addSublayer(gradient)
+        }
+        laserGlow.locations = [0, 0.4, 1]
+        laserCore.locations = [0, 1]
+        laserCore.masksToBounds = true
         for layer in [spotlightLayer, ringLayer, laserLayer] {
             layer.opacity = 0
             container.addSublayer(layer)
         }
         setFrame(screen.frame, display: false)
     }
+
+    /// The glow radius, as a multiple of the core radius.
+    private static let laserGlowScale: CGFloat = 3
+    /// The opacity of the glow at the center of the dot.
+    private static let laserGlowAlpha: CGFloat = 0.45
+    /// The part of white in the center of the core. It makes the center look hot.
+    private static let laserCoreWhite: CGFloat = 0.45
+    private static let laserCoreCenterAlpha: CGFloat = 0.92
+    private static let laserCoreEdgeAlpha: CGFloat = 0.75
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -87,10 +106,21 @@ final class OverlayPanel: NSPanel {
             height: look.radius * 2)
         switch look.tool {
         case .laser:
-            laserLayer.path = CGPath(ellipseIn: circle, transform: nil)
-            laserLayer.fillColor = look.laserColor.cgColor
-            laserLayer.shadowColor = look.laserColor.cgColor
-            laserLayer.shadowRadius = look.radius * 2
+            let color = look.laserColor
+            let hot = color.blended(withFraction: Self.laserCoreWhite, of: .white) ?? color
+            laserCore.frame = circle
+            laserCore.cornerRadius = look.radius
+            laserCore.colors = [
+                hot.withAlphaComponent(Self.laserCoreCenterAlpha).cgColor,
+                color.withAlphaComponent(Self.laserCoreEdgeAlpha).cgColor,
+            ]
+            let glowRadius = look.radius * Self.laserGlowScale
+            laserGlow.frame = circle.insetBy(dx: look.radius - glowRadius, dy: look.radius - glowRadius)
+            laserGlow.colors = [
+                color.withAlphaComponent(Self.laserGlowAlpha).cgColor,
+                color.withAlphaComponent(Self.laserGlowAlpha * 0.4).cgColor,
+                color.withAlphaComponent(0).cgColor,
+            ]
         case .spotlight:
             let path = CGMutablePath()
             path.addRect(contentView?.bounds ?? .zero)
