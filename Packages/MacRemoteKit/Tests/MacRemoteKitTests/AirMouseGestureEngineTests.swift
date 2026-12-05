@@ -30,6 +30,17 @@ private struct Driver {
 }
 
 struct AirMouseGestureEngineTests {
+    /// A palm or a second finger is not tracked: the surface then needs no display link.
+    @Test func onlyTheFirstFingerIsTracked() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0, radius: 60.5)
+        #expect(!d.engine.isTracking)
+        _ = d.down(100, 300, at: 0.1, touch: 2)
+        #expect(d.engine.isTracking)
+        _ = d.up(100, 300, at: 0.15, touch: 2)
+        #expect(!d.engine.isTracking)
+    }
+
     @Test func tapIsLeftClick() {
         var d = Driver()
         #expect(d.tap(at: 0) == [.click(.left), .haptic(.tick)])

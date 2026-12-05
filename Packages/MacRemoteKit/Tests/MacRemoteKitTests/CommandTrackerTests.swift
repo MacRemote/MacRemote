@@ -30,6 +30,33 @@ struct CommandTrackerTests {
         #expect(again.isEmpty)
     }
 
+    /// A result after the timeout fails, also before the next expire check runs.
+    @Test func resultAfterTheTimeoutFails() {
+        var tracker = CommandTracker()
+        let id = tracker.issue(at: start)
+        let outcome = tracker.resolve(id: id, failure: nil, at: start + .milliseconds(1100))
+        #expect(outcome == .failed("The Mac did not answer."))
+        #expect(tracker.expire(at: start + .seconds(2)).isEmpty)
+    }
+
+    /// Commands in flight when the connection drops fail at once, so the user feels it.
+    @Test func connectionLossFailsCommandsInFlight() {
+        var tracker = CommandTracker()
+        _ = tracker.issue(at: start)
+        _ = tracker.issue(at: start)
+        #expect(tracker.failAll() == [.failed(CommandTracker.connectionLost), .failed(CommandTracker.connectionLost)])
+        #expect(tracker.failAll().isEmpty)
+        #expect(tracker.expire(at: start + .seconds(2)).isEmpty)
+    }
+
+    /// When another iPhone takes control, the connection stays: the reason says that.
+    @Test func controlLossGivesItsOwnReason() {
+        var tracker = CommandTracker()
+        _ = tracker.issue(at: start)
+        #expect(
+            tracker.failAll(reason: CommandTracker.controlLost) == [.failed("Another iPhone now controls the Mac.")])
+    }
+
     @Test func lateResultAfterExpireIsIgnored() {
         var tracker = CommandTracker()
         let id = tracker.issue(at: start)

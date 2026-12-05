@@ -62,6 +62,13 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
     case doubleClick
     /// Moves the pointer to the center of the overlay display.
     case recenter
+
+    /// Whether the Mac needs Accessibility access to run the command: it posts input events. Recenter in presenter
+    /// mode only moves the overlay pointer.
+    public func needsAccessibility(in mode: RemoteMode) -> Bool {
+        if case .recenter = self { return mode == .airMouse }
+        return true
+    }
 }
 
 /// A presenter tool on the overlay.

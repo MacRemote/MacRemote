@@ -249,6 +249,9 @@ import UIKit
             notice = "This Mac does not accept this iPhone. Choose the Mac to pair again."
         case .failed(let reason):
             startBrowse()
+            // Refusals count only in a row: a failure between them, for example a reset from a listener restart,
+            // starts the count again.
+            if let macID = client.macID { rejections.failed(macID: macID) }
             guard targetMacID != nil else { return }
             // A session that reached the Mac and then dropped starts again without peer-to-peer. An attempt
             // without peer-to-peer that did not reach the Mac is followed at once by an attempt with it.

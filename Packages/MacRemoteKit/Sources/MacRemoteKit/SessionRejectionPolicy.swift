@@ -18,6 +18,11 @@ public struct SessionRejectionPolicy: Sendable {
         return marked.contains(macID)
     }
 
+    /// Records an attempt that failed for another reason. The refusals before it are no longer in a row.
+    public mutating func failed(macID: String) {
+        counts[macID] = nil
+    }
+
     /// Records a session that the Mac accepted.
     public mutating func connected(macID: String) {
         counts[macID] = nil

@@ -111,9 +111,13 @@ import Observation
         }
     }
 
-    /// True while the gesture engine needs ticks without a finger down, for example while a scroll coasts.
+    /// True while the gesture engine needs ticks: it follows a finger, or a scroll coasts. A palm or a second
+    /// finger alone needs none.
     var needsTicks: Bool {
-        mode == .airMouse && airEngine.needsTicks
+        switch mode {
+        case .presenter: engine.isTracking
+        case .airMouse: airEngine.isTracking || airEngine.needsTicks
+        }
     }
 
     func tick(time: TimeInterval) {
@@ -168,12 +172,15 @@ import Observation
     }
 
     /// The connection changed. After a drop, the Mac hides the tool, so the gestures start again from nothing.
-    func connectionChanged(isConnected: Bool) {
+    /// `onStandby` is true when the connection stays but another iPhone controls the Mac.
+    func connectionChanged(isConnected: Bool, onStandby: Bool = false) {
         guard !isConnected else { return }
         tool = nil
         isLocked = false
         resetGestures()
-        tracker = CommandTracker()
+        // One failure for all commands in flight: they did not reach the Mac, or their results are lost.
+        let reason = onStandby ? CommandTracker.controlLost : CommandTracker.connectionLost
+        if let first = tracker.failAll(reason: reason).first { apply(first) }
     }
 
     // MARK: Private

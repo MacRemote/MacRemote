@@ -88,6 +88,9 @@ public struct AirMouseGestureEngine: Sendable {
         self.thresholds = thresholds
     }
 
+    /// True while the engine follows a finger. A palm or a second finger does not count.
+    public var isTracking: Bool { tracked != nil }
+
     /// True while the engine needs ``tick(time:)`` calls: a touch can become a hold, or the content coasts.
     public var needsTicks: Bool {
         switch phase {

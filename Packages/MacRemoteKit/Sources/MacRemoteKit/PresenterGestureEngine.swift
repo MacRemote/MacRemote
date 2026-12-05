@@ -148,6 +148,9 @@ public struct PresenterGestureEngine: Sendable {
 
     // MARK: Events
 
+    /// True while the engine follows a finger. A palm or a second finger does not count.
+    public var isTracking: Bool { tracked != nil }
+
     public mutating func began(_ touch: Int, at point: CGPoint, radius: CGFloat, time: TimeInterval)
         -> [GestureOutput]
     {

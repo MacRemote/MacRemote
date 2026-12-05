@@ -156,7 +156,8 @@ struct RemoteChannelTests {
         defer { client.cancel() }
 
         client.send(.command(id: 2, .click(.left)))
-        #expect(await waitUntil(timeout: .seconds(3)) { states.containsRejection() })
+        // Usually the TLS alert arrives (a refusal). A TCP reset can come first: then the attempt fails.
+        #expect(await waitUntil(timeout: .seconds(3)) { states.containsRejection() || states.containsFailure() })
 
         #expect(server.received.withLock { $0.isEmpty })
         #expect(!states.contains(.ready))
@@ -228,5 +229,38 @@ struct RemoteChannelTests {
         _ = await waitUntil(timeout: .seconds(2)) { false }
         #expect(!states.contains(.ready))
         #expect(server.received.withLock { $0.isEmpty })
+    }
+}
+
+/// How the channel reads a connection wait or failure.
+struct ChannelErrorTests {
+    /// A reset before the session is ready ends the attempt, but it is not a refused key: the Mac also resets the
+    /// connections in its accept queue when it restarts its listener. Before, the client stayed in `.connecting`
+    /// (`wrongKeyNeverDelivers` failed once).
+    @Test func resetBeforeReadyIsAFailure() {
+        let state = RemoteChannel.state(waitingWith: .posix(.ECONNRESET), isReady: false)
+        guard case .failed = state else {
+            Issue.record("Expected a failure, got \(String(describing: state))")
+            return
+        }
+    }
+
+    @Test func tlsErrorBeforeReadyIsARejection() {
+        guard case .rejected = RemoteChannel.state(waitingWith: .tls(-9806), isReady: false) else {
+            Issue.record("Expected a rejection")
+            return
+        }
+    }
+
+    /// No network yet: the connection waits and tries again.
+    @Test func networkDownBeforeReadyKeepsConnecting() {
+        #expect(RemoteChannel.state(waitingWith: .posix(.ENETDOWN), isReady: false) == .connecting)
+    }
+
+    @Test func waitAfterReadyIsAFailure() {
+        guard case .failed = RemoteChannel.state(waitingWith: .posix(.ECONNRESET), isReady: true) else {
+            Issue.record("Expected a failure")
+            return
+        }
     }
 }
