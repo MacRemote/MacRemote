@@ -102,6 +102,23 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
         connection.send(content: frame, completion: .idempotent)
     }
 
+    /// Tells if the connection uses a peer-to-peer Wi-Fi interface (AWDL). It is `false` before the connection
+    /// is ready.
+    public var usesPeerToPeer: Bool {
+        guard let path = connection.currentPath else { return false }
+        var names = path.availableInterfaces.map(\.name)
+        if case .hostPort(.ipv6(let address), _) = path.remoteEndpoint, let name = address.interface?.name {
+            names.append(name)
+        }
+        return names.contains { $0.hasPrefix("awdl") || $0.hasPrefix("llw") }
+    }
+
+    /// The address of the other device, or `nil` before the connection is ready.
+    public var remoteHost: NWEndpoint.Host? {
+        if case .hostPort(let host, _) = connection.currentPath?.remoteEndpoint { return host }
+        return nil
+    }
+
     /// Closes the connection.
     public func cancel() {
         connection.cancel()

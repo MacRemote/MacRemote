@@ -40,7 +40,7 @@ import Observation
         guard listener == nil else { return }
         state = .waiting(note: nil)
         do {
-            let listener = try NWListener(using: RemoteService.pairingParameters())
+            let listener = try NWListener(using: RemoteService.pairingParameters(peerToPeer: true))
             listener.service = NWListener.Service(
                 type: RemoteService.pairingBonjourType, txtRecord: RemoteService.txtRecord(macID: macID))
             listener.newConnectionHandler = { [weak self] connection in

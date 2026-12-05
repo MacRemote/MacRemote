@@ -39,7 +39,8 @@ import UIKit
         end(with: nil)
         self.macID = macID
         let channel = RemoteChannel(
-            connection: NWConnection(to: endpoint, using: RemoteService.clientParameters(deviceID: deviceID, key: key)))
+            connection: NWConnection(
+                to: endpoint, using: RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: true)))
         self.channel = channel
         setStatus(.connecting)
         channel.start(

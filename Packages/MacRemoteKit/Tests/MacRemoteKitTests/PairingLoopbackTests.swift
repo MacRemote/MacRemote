@@ -23,7 +23,7 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     let channels = Mutex<[FramedChannel<PairingMessage>]>([])
 
     // The Mac: a responder that allows the first request.
-    let pairingParameters = RemoteService.pairingParameters()
+    let pairingParameters = RemoteService.pairingParameters(peerToPeer: true)
     pairingParameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     let pairingListener = try NWListener(using: pairingParameters)
     let responder = Mutex(PairingResponder(macID: "mac", macName: "Test Mac"))
@@ -60,7 +60,8 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     let initiator = Mutex(PairingInitiator(deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", deviceName: "Test iPhone"))
     let phoneChannel = FramedChannel<PairingMessage>(
         connection: NWConnection(
-            host: "127.0.0.1", port: pairingPort.withLock { $0! }, using: RemoteService.pairingParameters()))
+            host: "127.0.0.1", port: pairingPort.withLock { $0! },
+            using: RemoteService.pairingParameters(peerToPeer: true)))
     let request = initiator.withLock { $0.start() }
     phoneChannel.start(
         heartbeat: nil,
@@ -82,7 +83,7 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     #expect(mac.code == phone.code)
 
     // The session with the new key.
-    let sessionParameters = RemoteService.serverParameters(keys: [mac.peerID: mac.key])
+    let sessionParameters = RemoteService.serverParameters(keys: [mac.peerID: mac.key], peerToPeer: true)
     sessionParameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     let sessionListener = try NWListener(using: sessionParameters)
     let received = Mutex<[RemoteMessage]>([])
@@ -106,7 +107,8 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
     let client = RemoteChannel(
         connection: NWConnection(
             host: "127.0.0.1", port: sessionPort.withLock { $0! },
-            using: RemoteService.clientParameters(deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", key: phone.key)))
+            using: RemoteService.clientParameters(
+                deviceID: "6B29FC40-CA47-1067-B31D-00DD010662DA", key: phone.key, peerToPeer: true)))
     client.start(
         onState: { state in if state == .ready { client.send(.command(id: 1, .slide(.next))) } }, onMessage: { _ in })
     defer { client.cancel() }

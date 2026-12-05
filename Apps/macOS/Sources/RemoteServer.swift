@@ -127,7 +127,7 @@ import Observation
     private func startListener() {
         let keys = Dictionary(uniqueKeysWithValues: pairedDevices.map { ($0.id, $0.key) })
         do {
-            let listener = try NWListener(using: RemoteService.serverParameters(keys: keys))
+            let listener = try NWListener(using: RemoteService.serverParameters(keys: keys, peerToPeer: true))
             listener.service = NWListener.Service(
                 type: RemoteService.bonjourType, txtRecord: RemoteService.txtRecord(macID: macID))
             listener.stateUpdateHandler = { [weak self, weak listener] state in

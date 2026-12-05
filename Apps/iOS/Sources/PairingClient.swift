@@ -34,7 +34,7 @@ import Observation
         cancel()
         state = .connecting
         let channel = FramedChannel<PairingMessage>(
-            connection: NWConnection(to: endpoint, using: RemoteService.pairingParameters()))
+            connection: NWConnection(to: endpoint, using: RemoteService.pairingParameters(peerToPeer: true)))
         var initiator = PairingInitiator(deviceID: deviceID, deviceName: deviceName, expectedMacID: macID)
         let request = initiator.start()
         self.initiator = initiator
