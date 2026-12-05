@@ -10,19 +10,20 @@ struct IntroView: View {
             Spacer()
             Wordmark().frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 12) {
-                MRSectionLabel("local network")
+                Text("Local Network").font(.headline)
                 Text("MacRemote finds your Mac on the local network and talks to it directly.")
-                    .foregroundStyle(Color.mr.text)
                 Text("iOS asks for permission next. The connection stays between your iPhone and your Mac. No cloud.")
-                    .font(.mrSmall)
-                    .foregroundStyle(Color.mr.text2)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Continue") { model.finishIntro() }
-                .buttonStyle(MRButtonStyle(.primary))
+            Button(action: { model.finishIntro() }) {
+                Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .mrProminentButton()
         }
         .padding(24)
-        .background(Color.mr.background.ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
     }
 }

@@ -46,24 +46,11 @@ extension Font {
         return .system(size: size, weight: weight, design: .monospaced)
     }
 
-    /// Screen titles.
-    public static var mrTitle: Font { .mr(22, weight: .semibold) }
-    /// Body text.
-    public static var mrBody: Font { .mr(14) }
-    /// Secondary text.
-    public static var mrSmall: Font { .mr(12) }
-    /// Labels and buttons. Use with `mrLabelStyle()`.
-    public static var mrLabel: Font { .mr(10, weight: .medium) }
     /// Pairing codes. Use with `mrCodeStyle()`.
     public static var mrCode: Font { .mr(42, weight: .medium) }
 }
 
 extension View {
-    /// Uppercase label text with letter spacing.
-    public func mrLabelStyle() -> some View {
-        font(.mrLabel).textCase(.uppercase).tracking(1.6)
-    }
-
     /// Large code digits with wide letter spacing.
     public func mrCodeStyle() -> some View {
         font(.mrCode).monospacedDigit().tracking(5)

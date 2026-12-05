@@ -22,13 +22,13 @@ struct LoginItemToggle: View {
             .disabled(LoginItem.needsApproval)
             if LoginItem.needsApproval {
                 HStack {
-                    Text("Approve MacRemote in Login Items.").font(.mrSmall).foregroundStyle(Color.mr.text2)
+                    Text("Approve MacRemote in Login Items.").font(.callout).foregroundStyle(.secondary)
                     Button("Open Settings") { LoginItem.openSystemSettings() }
                         .buttonStyle(.link)
                 }
             }
             if let error {
-                Text(error).font(.mrSmall).foregroundStyle(Color.mr.danger)
+                Text(error).font(.callout).foregroundStyle(.red)
             }
         }
     }

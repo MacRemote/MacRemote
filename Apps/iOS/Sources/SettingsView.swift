@@ -19,86 +19,70 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                Text("Settings").font(.mrTitle).foregroundStyle(Color.mr.text)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .mrLabelStyle()
-                    .foregroundStyle(Color.mr.accent)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                MRSectionLabel("appearance")
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppearancePreference.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                MRSectionLabel("motion")
-                HStack {
-                    Text("Sensitivity").foregroundStyle(Color.mr.text2)
-                    Spacer()
-                    Text("\(Int((sensitivity * 100).rounded())) %")
-                        .monospacedDigit()
-                        .foregroundStyle(Color.mr.text)
-                }
-                Slider(value: $sensitivity, in: 0...1)
-                Toggle("Haptics", isOn: $haptics)
-                    .foregroundStyle(Color.mr.text2)
-            }
-            .padding(14)
-            .mrCard()
-
-            VStack(alignment: .leading, spacing: 10) {
-                MRSectionLabel("connection")
-                Toggle(PeerToPeerPolicy.settingTitle, isOn: $peerToPeer)
-                    .foregroundStyle(Color.mr.text2)
-                    .onChange(of: peerToPeer) { model.peerToPeerChanged() }
-                Text(PeerToPeerPolicy.settingHelp)
-                    .font(.mrSmall)
-                    .foregroundStyle(Color.mr.text3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(14)
-            .mrCard()
-
-            VStack(alignment: .leading, spacing: 10) {
-                MRSectionLabel("paired macs")
-                if model.paired.isEmpty {
-                    Text("No Mac is paired.").font(.mrSmall).foregroundStyle(Color.mr.text3)
-                }
-                ForEach(model.paired) { record in
-                    HStack {
-                        Text(record.name).foregroundStyle(Color.mr.text).lineLimit(1)
-                        Spacer()
-                        if record.id == model.targetMacID {
-                            Button("Disconnect") {
-                                model.disconnect()
-                                dismiss()
-                            }
-                            .mrLabelStyle()
-                            .foregroundStyle(Color.mr.accent)
-                            .frame(minHeight: 44)
+        NavigationStack {
+            Form {
+                Section("Appearance") {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppearancePreference.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
                         }
-                        Button("Forget") { model.forget(macID: record.id) }
-                            .mrLabelStyle()
-                            .foregroundStyle(Color.mr.danger)
-                            .frame(minHeight: 44)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                Section("Motion") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Sensitivity")
+                            Spacer()
+                            Text("\(Int((sensitivity * 100).rounded())) %")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $sensitivity, in: 0...1)
+                    }
+                    Toggle("Haptics", isOn: $haptics)
+                }
+
+                Section {
+                    Toggle(PeerToPeerPolicy.settingTitle, isOn: $peerToPeer)
+                        .onChange(of: peerToPeer) { model.peerToPeerChanged() }
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text(PeerToPeerPolicy.settingHelp)
+                }
+
+                Section("Paired Macs") {
+                    if model.paired.isEmpty {
+                        Text("No Mac is paired.").foregroundStyle(.secondary)
+                    }
+                    ForEach(model.paired) { record in
+                        HStack {
+                            Text(record.name).lineLimit(1)
+                            Spacer()
+                            if record.id == model.targetMacID {
+                                Button("Disconnect") {
+                                    model.disconnect()
+                                    dismiss()
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            Button("Forget", role: .destructive) { model.forget(macID: record.id) }
+                                .buttonStyle(.borderless)
+                        }
                     }
                 }
             }
-            .padding(14)
-            .mrCard()
-
-            Spacer()
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
-        .padding(20)
-        .background(Color.mr.background.ignoresSafeArea())
     }
 }
 

@@ -17,14 +17,17 @@ struct SessionNotice: View {
     private func notice(_ text: String, showsProgress: Bool) -> some View {
         VStack(spacing: 14) {
             if showsProgress { ProgressView() }
-            Text(text).multilineTextAlignment(.center).foregroundStyle(Color.mr.text)
+            Text(text).font(.body).multilineTextAlignment(.center)
             Button("Cancel") { model.disconnect() }
-                .buttonStyle(MRButtonStyle(.ghost))
-                .frame(maxWidth: 160)
+                // Not a glass button: the panel is glass already, and glass on glass is hard to read.
+                .buttonStyle(.bordered)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.mr.background2.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+        // A glass panel over the whole surface, in the surface shape. It also takes the touches that the surface
+        // must not get.
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 }
 
