@@ -29,7 +29,7 @@ struct OneEuroFilterTests {
         #expect(tail.max()! - tail.min()! < 0.5)
     }
 
-    /// A fast move at 2000 pt/s for 0.2 s: the output lags by less than 25 ms of the movement (50 pt).
+    /// A fast move at 2000 pt/s for 0.2 s: the output lags by less than 5 ms of the movement (10 pt).
     @Test func filterFollowsFastMove() {
         var filter = OneEuroFilter()
         var output = 0.0
@@ -38,7 +38,7 @@ struct OneEuroFilterTests {
             input = 2000 * Double(i) * step
             output = filter.filter(input, at: Double(i) * step)
         }
-        #expect(input - output < 50)
+        #expect(input - output < 10)
     }
 
     @Test func resetStartsAgain() {
