@@ -52,6 +52,8 @@ import os
     private var channels: [ObjectIdentifier: RemoteChannel] = [:]
     /// The paired device ID and name of each connection, from its hello.
     private var devices: [ObjectIdentifier: (id: String, name: String)] = [:]
+    /// Runs the commands of the controller one at a time.
+    private let commands = SerialTaskQueue()
     private var expiryTask: Task<Void, Never>?
     private var motionLink: MotionLink?
     private var motionSession: MotionSession?
@@ -256,7 +258,9 @@ import os
             if let next {
                 promoted(next)
             } else if wasActive {
-                // The session ended: the overlay tool must not stay on screen, and no button stays down.
+                // The session ended: the overlay tool must not stay on screen, no button stays down, and no
+                // command of the session runs later.
+                commands.cancelAll()
                 presenterState.reset()
                 injector.releaseAll()
                 cursor.stop()
@@ -342,9 +346,12 @@ import os
         case .motionSetup, .motionReady, .bluetoothReady:
             break
         case .command(let commandID, let command):
-            Task {
-                let failure = await run(command)
-                channels[id]?.send(.result(id: commandID, failure: failure))
+            // One at a time, in order: a slide key that waits for a browser is not overtaken by the next one.
+            commands.enqueue { [weak self] in
+                guard let self, self.gate.active == id else { return }
+                let failure = await self.run(command)
+                guard !Task.isCancelled else { return }
+                self.channels[id]?.send(.result(id: commandID, failure: failure))
             }
         case .tool(let tool, let locked):
             presenterState.apply(tool: tool, locked: locked)
@@ -403,6 +410,7 @@ import os
 
     /// Starts a new controller: presenter mode, no tool, the pointer at the center.
     private func resetSession() {
+        commands.cancelAll()
         mode = .presenter
         presenterState.reset()
         injector.releaseAll()

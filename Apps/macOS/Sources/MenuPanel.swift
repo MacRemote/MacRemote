@@ -92,6 +92,11 @@ struct MenuPanel: View {
                     ForEach(tracker.displays) { display in
                         Text(display.name).tag(DisplayChoice.display(display.id))
                     }
+                    // A chosen display that is not connected keeps its row, so the picker does not show a blank.
+                    if case .display(let id) = tracker.displayChoice, !tracker.displays.contains(where: { $0.id == id })
+                    {
+                        Text("Disconnected display").tag(DisplayChoice.display(id))
+                    }
                 }
             }
             row("Slide target") {
@@ -248,9 +253,17 @@ struct MenuPanel: View {
     private var targetApps: [PresentationTracker.RunningApp] {
         var apps = tracker.runningApps
         if case .app(let bundleID) = tracker.targetChoice, !apps.contains(where: { $0.bundleID == bundleID }) {
-            apps.append(PresentationTracker.RunningApp(bundleID: bundleID, name: "\(bundleID) (not running)"))
+            apps.append(
+                PresentationTracker.RunningApp(bundleID: bundleID, name: "\(Self.appName(bundleID)) (not running)"))
         }
         return apps
+    }
+
+    /// The name of an installed app that does not run. The bundle ID is the fallback when the app is not found.
+    private static func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
     private var statusText: String {

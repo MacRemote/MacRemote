@@ -10,12 +10,20 @@ enum MenuBarIcon {
     /// The icon with a filled center when connected, and an outlined center while waiting.
     static func image(connected: Bool) -> NSImage {
         if let image = cache[connected] { return image }
-        let size: CGFloat = 18
-        let renderer = ImageRenderer(
-            content: LaserRingMark(style: .monochrome(.black), filled: connected).frame(width: size, height: size))
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        let image = renderer.nsImage ?? NSImage(size: NSSize(width: size, height: size))
-        image.size = NSSize(width: size, height: size)
+        let size = NSSize(width: 18, height: 18)
+        // One bitmap for each display scale: macOS picks the sharp one for the display of the menu bar, also when
+        // the app starts on a display with another scale.
+        let image = NSImage(size: size)
+        for scale in [1.0, 2.0, 3.0] {
+            let renderer = ImageRenderer(
+                content: LaserRingMark(style: .monochrome(.black), filled: connected)
+                    .frame(width: size.width, height: size.height))
+            renderer.scale = scale
+            guard let cgImage = renderer.cgImage else { continue }
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            rep.size = size
+            image.addRepresentation(rep)
+        }
         image.isTemplate = true
         image.accessibilityDescription = connected ? "MacRemote, connected" : "MacRemote, waiting"
         cache[connected] = image

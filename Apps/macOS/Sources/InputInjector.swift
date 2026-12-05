@@ -126,6 +126,8 @@ import MacRemoteKit
             for _ in 0..<6 where !running.isActive {
                 try? await Task.sleep(for: .milliseconds(50))
             }
+            // The session can end while the browser comes to the front: then no key goes out.
+            guard !Task.isCancelled else { return nil }
             guard running.isActive else { return "Could not bring \(app.name) to the front." }
         }
         post(key) { $0.postToPid(app.pid) }
