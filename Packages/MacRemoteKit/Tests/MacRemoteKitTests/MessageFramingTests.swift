@@ -6,7 +6,9 @@ import Testing
 struct MessageFramingTests {
     private let samples: [RemoteMessage] = [
         .hello(protocolVersion: 1, deviceID: "phone", deviceName: "iPhone"),
-        .pointerDelta(dx: 1.5, dy: -2),
+        .motion(Data([1, 2, 3])),
+        .motionSetup(port: 50000, token: Data(count: 8), salt: Data(count: 32)),
+        .motionReady,
         .command(id: 1, .click(.left)),
         .command(id: 2, .slide(.next)),
         .command(id: 3, .slide(.previous)),
@@ -43,7 +45,7 @@ struct MessageFramingTests {
     }
 
     @Test func decodesSplitFrames() throws {
-        let first = RemoteMessage.pointerDelta(dx: 3, dy: 4)
+        let first = RemoteMessage.motion(Data([3, 4]))
         let second = RemoteMessage.command(id: 2, .slide(.next))
         let bytes = try MessageFraming.encode(first) + MessageFraming.encode(second)
         var decoder = MessageDecoder<RemoteMessage>()

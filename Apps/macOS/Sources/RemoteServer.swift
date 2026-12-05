@@ -279,13 +279,9 @@ import os
             case .presenter:
                 injector.releaseAll()
             }
-        case .pointerDelta(let dx, let dy):
-            switch mode {
-            case .presenter:
-                presenterState.movePointer(dx: dx, dy: dy, in: tracker.overlayFrame)
-            case .airMouse:
-                injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
-            }
+        case .motion, .motionSetup, .motionReady:
+            // The motion link comes in the next change.
+            break
         case .command(let commandID, let command):
             Task {
                 let failure = await run(command)

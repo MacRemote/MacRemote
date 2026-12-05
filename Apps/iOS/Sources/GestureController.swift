@@ -44,8 +44,8 @@ import Observation
 
     /// Starts motion updates, result handling and the expiry timer. Call it when the screen appears.
     func start(sensitivity: Double) {
-        let streamer = MotionStreamer { [weak self] delta in
-            self?.client.send(.pointerDelta(dx: delta.dx, dy: delta.dy))
+        let streamer = MotionStreamer { _ in
+            // The motion link comes in the next change.
         }
         streamer.mapper.sensitivity = sensitivity
         streamer.start()
