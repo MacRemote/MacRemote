@@ -17,6 +17,11 @@ public struct GestureThresholds: Sendable {
     public var holdDuration: TimeInterval = 0.3
     /// Movement under this distance is not a slide.
     public var slop: CGFloat = 10
+    /// During a hold, a slide starts when the thumb moves this distance within ``slideWindow``. Slower movement is
+    /// drift: the thumb rolls while the hand moves the phone.
+    public var slideStart: CGFloat = 20
+    /// The time in which a slide must move ``slideStart``.
+    public var slideWindow: TimeInterval = 0.25
     /// A thumb that moves less than this distance rests.
     public var restDistance: CGFloat = 3
     /// A thumb rests after this time with less than ``restDistance`` of movement.
@@ -91,6 +96,8 @@ public struct PresenterGestureEngine: Sendable {
     private struct Hold {
         var origin: CGPoint
         var axis: Axis?
+        /// The thumb points of the last ``GestureThresholds/slideWindow``, and the last point before it.
+        var recent: [(point: CGPoint, time: TimeInterval)]
         var restAnchor: CGPoint
         var restSince: TimeInterval
         var showsSizeBar = false
@@ -233,7 +240,8 @@ public struct PresenterGestureEngine: Sendable {
 
     private mutating func startHoldIfStill(_ pending: Pending, time: TimeInterval) -> [GestureOutput] {
         guard pending.movedAt == nil, time - pending.start >= thresholds.holdDuration else { return [] }
-        phase = .holding(Hold(origin: pending.last, restAnchor: pending.last, restSince: time))
+        phase = .holding(
+            Hold(origin: pending.last, recent: [(pending.last, time)], restAnchor: pending.last, restSince: time))
         if let lockedTool {
             return setMotion(true) + [.hint(.toolMap(current: lockedTool, locked: true))]
         }
@@ -252,9 +260,17 @@ public struct PresenterGestureEngine: Sendable {
         }
         var outputs: [GestureOutput] = []
         if hold.axis == nil {
-            let dx = point.x - hold.origin.x
-            let dy = point.y - hold.origin.y
-            guard Self.distance(point, hold.origin) > thresholds.slop else { return [] }
+            hold.recent.append((point, time))
+            // Keep the last point before the window, so that a quick slide after a rest counts from the rest point.
+            while hold.recent.count > 2, time - hold.recent[1].time > thresholds.slideWindow {
+                hold.recent.removeFirst()
+            }
+            let start = hold.recent[0].point
+            guard Self.distance(point, start) > thresholds.slideStart else { return [] }
+            hold.origin = start
+            hold.recent = []
+            let dx = point.x - start.x
+            let dy = point.y - start.y
             hold.axis = abs(dx) >= abs(dy) ? .horizontal : .vertical
             outputs += setMotion(false)
         }
@@ -334,6 +350,7 @@ public struct PresenterGestureEngine: Sendable {
         guard hold.axis != nil, time - hold.restSince >= thresholds.restDuration else { return [] }
         hold.axis = nil
         hold.origin = hold.restAnchor
+        hold.recent = [(hold.restAnchor, time)]
         var outputs = setMotion(true)
         if hold.showsSizeBar, let tool = lockedTool ?? currentTool {
             hold.showsSizeBar = false

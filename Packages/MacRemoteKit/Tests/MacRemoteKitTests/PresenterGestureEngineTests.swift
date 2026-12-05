@@ -166,8 +166,8 @@ struct PresenterGestureEngineTests {
 
     @Test func thumbInEdgeZoneLocksWithShortSlide() {
         var d = Driver()
-        _ = d.hold(200, 40)
-        let outputs = d.move(200, 28, at: 0.35)
+        _ = d.hold(200, 50)
+        let outputs = d.move(200, 26, at: 0.35)
         #expect(outputs.contains(.tool(.spotlight, locked: true)))
     }
 
@@ -247,12 +247,12 @@ struct PresenterGestureEngineTests {
     @Test func motionFreezesWhileSliding() {
         var d = Driver()
         _ = d.hold(200, 300)
-        #expect(d.move(200, 288, at: 0.35).contains(.motion(false)))
-        #expect(d.move(201, 287, at: 0.40).isEmpty)
+        #expect(d.move(200, 276, at: 0.35).contains(.motion(false)))
+        #expect(d.move(201, 275, at: 0.40).isEmpty)
         #expect(d.tick(0.45).isEmpty)
         #expect(d.tick(0.51).contains(.motion(true)))
         // The origin moved to the rest point: a small move does not freeze the motion again.
-        #expect(d.move(201, 282, at: 0.55).isEmpty)
+        #expect(d.move(201, 270, at: 0.55).isEmpty)
     }
 
     @Test func secondFingerIgnored() {
@@ -280,6 +280,32 @@ struct PresenterGestureEngineTests {
         #expect(d.down(200, 300, at: 0, radius: 60.5).isEmpty)
         #expect(d.tick(0.4).isEmpty)
         #expect(d.up(200, 300, at: 0.1).isEmpty)
+    }
+
+    /// The thumb drifts while the hand moves the phone: here 40 pt up and 20 pt sideways in 2 s. Slow drift is not a
+    /// slide, so the laser keeps moving.
+    @Test func slowDriftKeepsTheLaser() {
+        var d = Driver()
+        _ = d.hold(200, 300)
+        var outputs: [GestureOutput] = []
+        for i in 1...40 {
+            let t = 0.31 + Double(i) * 0.05
+            outputs += d.move(200 + CGFloat(i) * 0.5, 300 - CGFloat(i), at: t)
+            outputs += d.tick(t)
+        }
+        #expect(!outputs.contains(.motion(false)))
+        #expect(tools(outputs).isEmpty)
+        #expect(!outputs.contains { if case .resize = $0 { true } else { false } })
+    }
+
+    /// A quick slide after the thumb rested for a long time still counts from the rest point.
+    @Test func quickSlideAfterLongRestChangesTool() {
+        var d = Driver()
+        _ = d.hold(200, 300)
+        _ = d.tick(2)
+        _ = d.move(200, 285, at: 2.0)
+        _ = d.move(200, 265, at: 2.05)
+        #expect(tools(d.move(200, 238, at: 2.1)) == [.tool(.spotlight, locked: false)])
     }
 
     @Test func cancelIsNotTap() {
