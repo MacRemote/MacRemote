@@ -27,7 +27,9 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
     init(name: String) {
         self.name = name
         super.init()
-        manager = CBPeripheralManager(delegate: self, queue: .main)
+        // With Bluetooth off, motion uses Wi-Fi only: no system alert.
+        manager = CBPeripheralManager(
+            delegate: self, queue: .main, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
     }
 
     /// Sends one packet. When the send queue is full, the packet is dropped: UDP or a later packet carries the

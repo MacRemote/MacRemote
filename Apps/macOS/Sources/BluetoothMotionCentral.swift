@@ -32,7 +32,9 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
         self.onSubscribed = onSubscribed
         self.onPacket = onPacket
         super.init()
-        manager = CBCentralManager(delegate: self, queue: .main)
+        // With Bluetooth off, motion uses Wi-Fi only: no system alert.
+        manager = CBCentralManager(
+            delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     }
 
     /// Stops the scan and the connection. Call it at session end. After this, no packet comes out.
