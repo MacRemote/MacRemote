@@ -17,7 +17,6 @@ struct MacRemoteApp: App {
                 .onAppear { InterfaceStyle.apply(appearance) }
                 .onChange(of: appearance) { _, newValue in InterfaceStyle.apply(newValue) }
                 .tint(Color.mr.accent)
-                .font(.mrBody)
         }
     }
 }
