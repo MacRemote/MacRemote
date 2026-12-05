@@ -80,14 +80,14 @@ struct AirMouseGestureEngineTests {
         var d = Driver()
         _ = d.down(200, 300, at: 0)
         _ = d.tick(0.31)
-        // Up past the slop: the pointer stops and the content scrolls down (positive).
-        let start = d.move(200, 288, at: 0.4)
+        // A quick slide up: the pointer stops and the content scrolls down (positive).
+        let start = d.move(200, 276, at: 0.4)
         #expect(start.contains(.motion(false)))
-        let up = d.move(200, 278, at: 0.45)
+        let up = d.move(200, 266, at: 0.45)
         #expect(up == [.scroll(dy: 20)])
-        let down = d.move(200, 288, at: 0.5)
+        let down = d.move(200, 276, at: 0.5)
         #expect(down == [.scroll(dy: -20)])
-        #expect(d.up(200, 288, at: 0.6).isEmpty)
+        #expect(d.up(200, 276, at: 0.6).isEmpty)
     }
 
     @Test func sidewaysDuringHoldKeepsMoving() {
@@ -134,6 +134,19 @@ struct AirMouseGestureEngineTests {
         #expect(d.move(260, 300, at: 0.05).isEmpty)
         #expect(d.tick(0.4).isEmpty)
         #expect(d.up(260, 300, at: 0.1).isEmpty)
+    }
+
+    /// The thumb drifts while the hand moves the phone: here 40 pt up in 2 s. Slow drift is not a scroll, so the
+    /// pointer keeps moving.
+    @Test func slowDriftDoesNotScroll() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        _ = d.tick(0.31)
+        var outputs: [GestureOutput] = []
+        for i in 1...40 {
+            outputs += d.move(200, 300 - CGFloat(i), at: 0.31 + Double(i) * 0.05)
+        }
+        #expect(outputs.isEmpty)
     }
 
     /// iOS reports the radius in steps of about 12 pt. A flat thumb reports 36.3 pt.

@@ -7,6 +7,11 @@ public struct AirMouseThresholds: Sendable {
     public var tapDuration: TimeInterval = 0.25
     /// A tap moves less than this distance. Movement under it is not a slide.
     public var slop: CGFloat = 10
+    /// During a hold, a scroll starts when the thumb moves this distance within ``slideWindow``. Slower movement is
+    /// drift: the thumb rolls while the hand moves the phone.
+    public var slideStart: CGFloat = 20
+    /// The time in which a scroll must move ``slideStart``.
+    public var slideWindow: TimeInterval = 0.25
     /// A second tap or a drag starts within this time after a tap ends.
     public var doubleTapWindow: TimeInterval = 0.3
     /// A second tap starts within this distance of the first tap.
@@ -34,11 +39,18 @@ public struct AirMouseGestureEngine: Sendable {
         var afterTap: Bool
     }
 
+    private struct Hold {
+        /// The thumb points of the last ``AirMouseThresholds/slideWindow``, and the last point before it.
+        var recent: [(point: CGPoint, time: TimeInterval)]
+        /// The thumb's last y while it scrolls, or `nil` while the pointer follows the phone.
+        var scrollY: CGFloat?
+    }
+
     private enum Phase {
         case idle
         case pending(Pending)
         /// The pointer follows the phone, or the thumb scrolls.
-        case holding(origin: CGPoint, scrollY: CGFloat?)
+        case holding(Hold)
         /// The left button is down and the pointer follows the phone.
         case dragging
         /// The touch moved before a hold. It has no more effect.
@@ -91,16 +103,25 @@ public struct AirMouseGestureEngine: Sendable {
                 return []
             }
             return startHold(pending, time: time)
-        case .holding(let origin, let scrollY):
-            if let scrollY {
-                phase = .holding(origin: origin, scrollY: point.y)
+        case .holding(var hold):
+            if let scrollY = hold.scrollY {
+                hold.scrollY = point.y
+                phase = .holding(hold)
                 // Thumb up (negative screen dy) scrolls the content down.
                 return point.y == scrollY ? [] : [.scroll(dy: Double(scrollY - point.y) * thresholds.scrollGain)]
             }
-            let dx = point.x - origin.x
-            let dy = point.y - origin.y
-            guard abs(dy) > thresholds.slop, abs(dy) >= abs(dx) else { return [] }
-            phase = .holding(origin: origin, scrollY: point.y)
+            hold.recent.append((point, time))
+            // Keep the last point before the window, so that a quick slide after a rest counts from the rest point.
+            while hold.recent.count > 2, time - hold.recent[1].time > thresholds.slideWindow {
+                hold.recent.removeFirst()
+            }
+            let dx = point.x - hold.recent[0].point.x
+            let dy = point.y - hold.recent[0].point.y
+            guard abs(dy) > thresholds.slideStart, abs(dy) >= abs(dx) else {
+                phase = .holding(hold)
+                return []
+            }
+            phase = .holding(Hold(recent: [], scrollY: point.y))
             return [.motion(false)]
         case .idle, .dragging, .spent:
             return []
@@ -155,15 +176,15 @@ public struct AirMouseGestureEngine: Sendable {
             phase = .dragging
             return [.button(.left, down: true), .motion(true), .haptic(.double)]
         }
-        phase = .holding(origin: pending.origin, scrollY: nil)
+        phase = .holding(Hold(recent: [(pending.origin, time)], scrollY: nil))
         return [.motion(true), .haptic(.toolOn)]
     }
 
     /// The outputs that end a hold or a drag.
     private func finish() -> [GestureOutput] {
         switch phase {
-        case .holding(_, let scrollY):
-            return scrollY == nil ? [.motion(false)] : []
+        case .holding(let hold):
+            return hold.scrollY == nil ? [.motion(false)] : []
         case .dragging:
             return [.button(.left, down: false), .motion(false)]
         case .idle, .pending, .spent:
