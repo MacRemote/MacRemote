@@ -271,8 +271,8 @@ public struct PresenterGestureEngine: Sendable {
             hold.recent = []
             let dx = point.x - start.x
             let dy = point.y - start.y
+            // The pointer keeps moving during the slide. The user expects a moving thumb not to stop it.
             hold.axis = abs(dx) >= abs(dy) ? .horizontal : .vertical
-            outputs += setMotion(false)
         }
         switch hold.axis {
         case .vertical:
@@ -345,13 +345,13 @@ public struct PresenterGestureEngine: Sendable {
         return outputs
     }
 
-    /// Ends a slide when the thumb rests. The motion starts again and the origin moves to the rest point.
+    /// Ends a slide when the thumb rests. The origin moves to the rest point.
     private mutating func rest(_ hold: inout Hold, time: TimeInterval) -> [GestureOutput] {
         guard hold.axis != nil, time - hold.restSince >= thresholds.restDuration else { return [] }
         hold.axis = nil
         hold.origin = hold.restAnchor
         hold.recent = [(hold.restAnchor, time)]
-        var outputs = setMotion(true)
+        var outputs: [GestureOutput] = []
         if hold.showsSizeBar, let tool = lockedTool ?? currentTool {
             hold.showsSizeBar = false
             outputs.append(.hint(.toolMap(current: tool, locked: lockedTool != nil)))

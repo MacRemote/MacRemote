@@ -120,7 +120,7 @@ struct PresenterGestureEngineTests {
     @Test func slideUpGivesSpotlight() {
         var d = Driver()
         _ = d.hold(200, 300)
-        #expect(d.move(200, 260, at: 0.35).contains(.motion(false)))
+        #expect(!d.move(200, 260, at: 0.35).contains(.motion(false)))
         let outputs = d.move(200, 240, at: 0.40)
         #expect(outputs.contains(.tool(.spotlight, locked: false)))
         #expect(outputs.contains(.haptic(.double)))
@@ -244,15 +244,17 @@ struct PresenterGestureEngineTests {
         #expect(smaller.contains(.resize(.laser, steps: -1)))
     }
 
-    @Test func motionFreezesWhileSliding() {
+    /// The laser keeps moving while the thumb slides: a tool change and a resize do not stop it.
+    @Test func motionKeepsMovingWhileSliding() {
         var d = Driver()
         _ = d.hold(200, 300)
-        #expect(d.move(200, 276, at: 0.35).contains(.motion(false)))
-        #expect(d.move(201, 275, at: 0.40).isEmpty)
-        #expect(d.tick(0.45).isEmpty)
-        #expect(d.tick(0.51).contains(.motion(true)))
-        // The origin moved to the rest point: a small move does not freeze the motion again.
-        #expect(d.move(201, 270, at: 0.55).isEmpty)
+        var outputs = d.move(200, 276, at: 0.35)
+        outputs += d.move(200, 230, at: 0.40)
+        outputs += d.tick(0.6)
+        outputs += d.move(240, 230, at: 0.7)
+        #expect(outputs.contains(.tool(.spotlight, locked: false)))
+        #expect(outputs.contains { if case .resize = $0 { true } else { false } })
+        #expect(!outputs.contains(.motion(false)))
     }
 
     @Test func secondFingerIgnored() {
