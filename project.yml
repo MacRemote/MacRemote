@@ -52,6 +52,9 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: MacRemote uses the local network to find and control your Mac.
     dependencies:
       - package: MacRemoteKit
+        product: MacRemoteKit
+      - package: MacRemoteKit
+        product: MacRemoteDesign
 
   MacRemote-macOS:
     type: application
@@ -78,3 +81,6 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: MacRemote uses the local network to connect to your iPhone.
     dependencies:
       - package: MacRemoteKit
+        product: MacRemoteKit
+      - package: MacRemoteKit
+        product: MacRemoteDesign

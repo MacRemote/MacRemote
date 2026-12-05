@@ -1,3 +1,4 @@
+import MacRemoteDesign
 import MacRemoteKit
 import SwiftUI
 
@@ -5,57 +6,55 @@ import SwiftUI
 struct PrototypeControlView: View {
     let client: RemoteClient
     @State private var streamer: MotionStreamer?
-    @State private var sensitivity = MotionMapper.defaultSensitivity
+    @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
+    @State private var showsSettings = false
     // Resets to false also when the system cancels the gesture (Control Center, a call, the lock button).
     @GestureState private var isHolding = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Label("Connected", systemImage: "circle.fill")
-                    .foregroundStyle(.green)
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                StatusDot()
+                Text("Connected").foregroundStyle(Color.mr.text)
                 Spacer()
+                Button {
+                    showsSettings = true
+                } label: {
+                    Image(systemName: "gearshape").foregroundStyle(Color.mr.text2)
+                }
+                .accessibilityLabel("Settings")
+            }
+
+            HStack(spacing: 8) {
+                Button("Click") { client.send(.click(.left)) }
+                    .buttonStyle(MRButtonStyle(.ghost))
                 Button("Disconnect") { client.disconnect() }
+                    .buttonStyle(MRButtonStyle(.danger))
             }
 
-            RoundedRectangle(cornerRadius: 28)
-                .fill(isHolding ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.15))
-                .overlay(Text(isHolding ? "Moving" : "Hold to move").font(.title2))
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($isHolding) { _, state, _ in state = true }
-                )
+            surface
 
-            Button {
-                client.send(.click(.left))
-            } label: {
-                Label("Click", systemImage: "cursorarrow.click").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            HStack {
+            HStack(spacing: 8) {
                 Button {
                     client.send(.slide(.previous))
                 } label: {
-                    Label("Previous", systemImage: "chevron.left").frame(maxWidth: .infinity)
+                    Label("Previous", systemImage: "chevron.left")
                 }
+                .buttonStyle(MRButtonStyle(.ghost))
                 Button {
                     client.send(.slide(.next))
                 } label: {
-                    Label("Next", systemImage: "chevron.right").frame(maxWidth: .infinity)
+                    Label("Next", systemImage: "chevron.right")
                 }
+                .buttonStyle(MRButtonStyle(.primary))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
 
-            VStack(alignment: .leading) {
-                Text("Sensitivity \(Int(sensitivity * 100)) %")
-                Slider(value: $sensitivity, in: 0...1)
-            }
+            StatusStrip(["Link ●", "Prototype"])
         }
-        .padding()
+        .padding(16)
+        .background(Color.mr.background.ignoresSafeArea())
+        .sheet(isPresented: $showsSettings) { SettingsView() }
         .onChange(of: sensitivity) { _, newValue in streamer?.mapper.sensitivity = newValue }
         .onChange(of: isHolding) { _, holding in
             if holding { streamer?.begin() } else { streamer?.end() }
@@ -77,5 +76,28 @@ struct PrototypeControlView: View {
             streamer = nil
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+
+    private var surface: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16).fill(Color.mr.background2)
+            DotGrid()
+            CornerTicks()
+            VStack(spacing: 6) {
+                Text(isHolding ? "Moving" : "Hold to move")
+                    .mrLabelStyle()
+                    .foregroundStyle(isHolding ? Color.mr.accent : Color.mr.text3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(isHolding ? Color.mr.accent : Color.mr.line, lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($isHolding) { _, state, _ in state = true }
+        )
     }
 }
