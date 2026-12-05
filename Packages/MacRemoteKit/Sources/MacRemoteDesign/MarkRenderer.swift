@@ -9,6 +9,13 @@ public enum MarkStyle: Sendable {
     case monochrome(Color)
 }
 
+extension MarkStyle {
+    var isColor: Bool {
+        if case .color = self { return true }
+        return false
+    }
+}
+
 /// Line sizes of a mark, in drawing units.
 struct MarkLines {
     var line: CGFloat
@@ -119,13 +126,23 @@ public struct Wordmark: View {
 
 /// The Laser ring mark: an open ring, a center dot, and a line out through the gap.
 public struct LaserRingMark: View {
+    /// The laser red of the glowing dot, in Display P3. It is more saturated than an sRGB red.
+    static let laserRed = Color(.displayP3, red: 1, green: 0.13, blue: 0.1)
+    /// The glow radius, as a multiple of the dot radius. The glow ends before the line through the gap starts.
+    static let glowScale: CGFloat = 2.6
+
     private let style: MarkStyle
     private let filled: Bool
+    private let glowingDot: Bool
 
-    /// - Parameter filled: `false` draws the center dot as an outline (for the menu bar while waiting).
-    public init(style: MarkStyle = .color, filled: Bool = true) {
+    /// - Parameters:
+    ///   - filled: `false` draws the center dot as an outline (for the menu bar while waiting).
+    ///   - glowingDot: `true` draws the center dot as a red laser dot with a glow (for the app icon). It applies
+    ///     only to the color style with a filled dot.
+    public init(style: MarkStyle = .color, filled: Bool = true, glowingDot: Bool = false) {
         self.style = style
         self.filled = filled
+        self.glowingDot = glowingDot
     }
 
     public var body: some View {
@@ -146,9 +163,32 @@ public struct LaserRingMark: View {
                 centerRadius = 9.5
                 centerColor = color
             }
+            let center = MarkGeometry.laserRingCenter
+            let laser = glowingDot && filled && style.isColor
+            if laser {
+                // The glow goes under the strokes, so that the strokes stay sharp.
+                let glowRadius = centerRadius * Self.glowScale
+                context.fill(
+                    MarkRenderer.dot(at: center, radius: glowRadius),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: Self.laserRed.opacity(0.75), location: 0),
+                            .init(color: Self.laserRed.opacity(0.35), location: 0.4),
+                            .init(color: Self.laserRed.opacity(0), location: 1),
+                        ]), center: center, startRadius: 0, endRadius: glowRadius))
+            }
             MarkRenderer.draw(MarkGeometry.laserRing(), in: &context, style: style, lines: lines)
-            let dot = MarkRenderer.dot(at: MarkGeometry.laserRingCenter, radius: centerRadius)
-            if filled {
+            let dot = MarkRenderer.dot(at: center, radius: centerRadius)
+            if laser {
+                // A hot center that fades to the laser red at the edge.
+                context.fill(
+                    dot,
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: Color(.displayP3, red: 1, green: 0.85, blue: 0.82), location: 0),
+                            .init(color: Self.laserRed, location: 0.75),
+                        ]), center: center, startRadius: 0, endRadius: centerRadius))
+            } else if filled {
                 context.fill(dot, with: .color(centerColor))
             } else {
                 // A thin, slightly larger ring, so that the hole stays visible at menu bar size.

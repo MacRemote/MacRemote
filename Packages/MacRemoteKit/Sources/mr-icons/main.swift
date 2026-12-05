@@ -40,7 +40,7 @@ struct IOSIcon: View {
         if variant == .tinted {
             LaserRingMark(style: .monochrome(.white))
         } else {
-            LaserRingMark()
+            LaserRingMark(glowingDot: true)
         }
     }
 }
@@ -56,7 +56,7 @@ struct MacIcon: View {
                         .strokeBorder(Color(ThemeColors.dark.line2), lineWidth: 4)
                 )
                 .frame(width: 824, height: 824)
-            LaserRingMark().frame(width: 500, height: 500)
+            LaserRingMark(glowingDot: true).frame(width: 500, height: 500)
         }
         .frame(width: canvas, height: canvas)
         .environment(\.colorScheme, .dark)
@@ -89,7 +89,9 @@ func write(_ view: some View, pixels: Int, to url: URL, opaque: Bool = true) thr
     let renderer = ImageRenderer(content: view)
     renderer.scale = CGFloat(pixels) / canvas
     renderer.isOpaque = opaque
-    guard let image = renderer.cgImage else {
+    // Extended range keeps the Display P3 colors that are outside sRGB. The PNG then stores them in Display P3.
+    renderer.colorMode = .extendedLinear
+    guard let rendered = renderer.cgImage, let image = displayP3(rendered, opaque: opaque) else {
         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
     }
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
@@ -101,6 +103,17 @@ func write(_ view: some View, pixels: Int, to url: URL, opaque: Bool = true) thr
         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
     }
     print("wrote \(url.lastPathComponent) (\(image.width)×\(image.height))")
+}
+
+/// Converts an image to 8-bit Display P3.
+func displayP3(_ image: CGImage, opaque: Bool) -> CGImage? {
+    guard let space = CGColorSpace(name: CGColorSpace.displayP3),
+        let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)
+    else { return nil }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return context.makeImage()
 }
 
 @MainActor
