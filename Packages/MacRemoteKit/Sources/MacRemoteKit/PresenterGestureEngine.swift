@@ -223,7 +223,8 @@ public struct PresenterGestureEngine: Sendable {
         if max(abs(dx), abs(dy)) >= thresholds.swipeDistance {
             phase = .spent
             guard time - pending.start <= thresholds.swipeWindow, abs(dx) > abs(dy) else { return [] }
-            return [.slide(dx > 0 ? .previous : .next), .haptic(.tick)]
+            // Swipe right goes forward, like the right arrow key. Swipe left goes back.
+            return [.slide(dx > 0 ? .next : .previous), .haptic(.tick)]
         }
         phase = time - pending.start > thresholds.swipeWindow ? .spent : .pending(pending)
         return []

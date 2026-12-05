@@ -62,20 +62,20 @@ struct PresenterGestureEngineTests {
         #expect(d.up(200, 300, at: 0.27).isEmpty)
     }
 
-    @Test func swipeRightIsPrevious() {
+    @Test func swipeRightIsNext() {
         var d = Driver()
         _ = d.down(100, 300, at: 0)
         _ = d.move(120, 300, at: 0.02)
         let outputs = d.move(140, 301, at: 0.07)
-        #expect(outputs == [.slide(.previous), .haptic(.tick)])
+        #expect(outputs == [.slide(.next), .haptic(.tick)])
         #expect(d.up(160, 301, at: 0.12).isEmpty)
     }
 
-    @Test func swipeLeftIsNext() {
+    @Test func swipeLeftIsPrevious() {
         var d = Driver()
         _ = d.down(300, 300, at: 0)
         _ = d.move(280, 300, at: 0.02)
-        #expect(d.move(260, 302, at: 0.07) == [.slide(.next), .haptic(.tick)])
+        #expect(d.move(260, 302, at: 0.07) == [.slide(.previous), .haptic(.tick)])
     }
 
     @Test func verticalSwipeDoesNothing() {
@@ -207,7 +207,7 @@ struct PresenterGestureEngineTests {
         _ = d.down(300, 300, at: 1)
         _ = d.move(280, 300, at: 1.02)
         let outputs = d.move(250, 300, at: 1.07)
-        #expect(outputs == [.slide(.next), .haptic(.tick)])
+        #expect(outputs == [.slide(.previous), .haptic(.tick)])
         #expect(d.engine.lockedTool == .spotlight)
     }
 
