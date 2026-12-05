@@ -217,6 +217,10 @@ struct SessionView: View {
             .textCase(.uppercase)
             .tracking(1)
             .foregroundStyle(.secondary)
+            // Status text in one line: a second line would take height from the touch surface.
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
