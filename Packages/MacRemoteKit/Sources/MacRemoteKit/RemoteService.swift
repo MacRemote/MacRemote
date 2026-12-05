@@ -11,8 +11,23 @@ public enum RemoteService {
     /// The TXT record key of the Mac's ID.
     public static let macIDKey = "id"
 
-    /// The TLS cipher suite TLS_PSK_WITH_AES_128_GCM_SHA256 (RFC 5487).
-    private static let pskCipherSuite: UInt16 = 0x00A8
+    /// The TLS cipher suite TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256 (RFC 7905). The ephemeral key exchange gives
+    /// forward secrecy: a pairing key that leaks later does not open a recorded session. Apple's TLS 1.3 does not
+    /// accept an external PSK, so the session uses TLS 1.2.
+    private static let pskCipherSuite: UInt16 = 0xCCAC
+
+    /// The label and length of ``FramedChannel/sessionSecret``.
+    static let sessionSecretLabel = "EXPORTER-MacRemote-hello"
+    static let sessionSecretLength = 32
+
+    /// The proof in the hello: an HMAC of the session secret with the pairing key of the device.
+    public static func helloProof(key: SymmetricKey, sessionSecret: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data("hello".utf8) + sessionSecret, using: key))
+    }
+
+    public static func isValidHelloProof(_ proof: Data, key: SymmetricKey, sessionSecret: Data) -> Bool {
+        HMAC<SHA256>.isValidAuthenticationCode(proof, authenticating: Data("hello".utf8) + sessionSecret, using: key)
+    }
 
     /// The TXT record that the Mac adds to both services, so the iPhone can match them.
     public static func txtRecord(macID: String) -> NWTXTRecord {

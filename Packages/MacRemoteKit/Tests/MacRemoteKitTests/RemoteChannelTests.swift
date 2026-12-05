@@ -12,7 +12,7 @@ private final class LoopbackServer: Sendable {
     let received = Mutex<[RemoteMessage]>([])
     let states = StateLog()
     private let heartbeat: RemoteChannel.Heartbeat?
-    private let channels = Mutex<[RemoteChannel]>([])
+    let channels = Mutex<[RemoteChannel]>([])
     private let port = Mutex<NWEndpoint.Port?>(nil)
 
     init(keys: [String: SymmetricKey] = ["phone": testKey], heartbeat: RemoteChannel.Heartbeat? = .standard) throws {
@@ -96,15 +96,44 @@ struct RemoteChannelTests {
         defer { client.cancel() }
 
         #expect(await waitUntil { states.contains(.ready) })
-        client.send(.hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test"))
+        client.send(.hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test", proof: Data()))
         client.send(.command(id: 1, .slide(.next)))
 
         #expect(await waitUntil { server.received.withLock { $0.count >= 2 } })
         #expect(
             server.received.withLock { $0 } == [
-                .hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test"), .command(id: 1, .slide(.next)),
+                .hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test", proof: Data()),
+                .command(id: 1, .slide(.next)),
             ]
         )
+    }
+
+    /// The session uses a PSK suite with an ephemeral key exchange: a key that leaks later does not open a
+    /// recorded session.
+    @Test func sessionHasForwardSecrecy() async throws {
+        let server = try LoopbackServer()
+        defer { server.stop() }
+        let port = try await server.start()
+        let (client, states) = connectClient(to: port)
+        defer { client.cancel() }
+
+        #expect(await waitUntil { states.contains(.ready) })
+        #expect(client.tlsCipherSuite == 0xCCAC)
+    }
+
+    /// Both sides get the same session secret, so that the hello can prove which pairing key the iPhone has.
+    @Test func sessionSecretMatchesOnBothSides() async throws {
+        let server = try LoopbackServer()
+        defer { server.stop() }
+        let port = try await server.start()
+        let (client, states) = connectClient(to: port)
+        defer { client.cancel() }
+
+        #expect(await waitUntil { states.contains(.ready) })
+        #expect(await waitUntil { server.channels.withLock { $0.first?.sessionSecret } != nil })
+        let secret = try #require(client.sessionSecret)
+        #expect(secret.count == 32)
+        #expect(server.channels.withLock { $0.first?.sessionSecret } == secret)
     }
 
     @Test func loopbackIsNotPeerToPeer() async throws {

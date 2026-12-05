@@ -50,6 +50,29 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
     private var lastReceived = DispatchTime.now()
     private var heartbeatTimer: DispatchSourceTimer?
 
+    /// A secret that only the two ends of this TLS session know (the TLS exporter, RFC 5705), or `nil` before the
+    /// connection is ready.
+    public var sessionSecret: Data? {
+        guard let metadata = tlsMetadata else { return nil }
+        let label = RemoteService.sessionSecretLabel
+        guard
+            let secret = label.withCString({
+                sec_protocol_metadata_create_secret(metadata, label.utf8.count, $0, RemoteService.sessionSecretLength)
+            })
+        else { return nil }
+        return Data(secret as DispatchData)
+    }
+
+    /// The negotiated TLS cipher suite, or `nil` before the connection is ready.
+    var tlsCipherSuite: UInt16? {
+        tlsMetadata.map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0).rawValue }
+    }
+
+    private var tlsMetadata: sec_protocol_metadata_t? {
+        (connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata)?
+            .securityProtocolMetadata
+    }
+
     public init(connection: NWConnection) {
         self.connection = connection
     }

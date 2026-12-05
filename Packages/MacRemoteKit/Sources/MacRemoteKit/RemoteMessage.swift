@@ -5,8 +5,9 @@ public enum RemoteMessage: ChannelMessage {
     public static var heartbeat: RemoteMessage? { .ping }
 
     /// iPhone to Mac: the first message of a session. The Mac ignores all other messages until it receives
-    /// this one. `deviceID` must be the PSK identity of the session.
-    case hello(protocolVersion: Int, deviceID: String, deviceName: String)
+    /// this one. `proof` (``RemoteService/helloProof(key:sessionSecret:)``) shows that the iPhone has the pairing
+    /// key of `deviceID`, so that a paired iPhone cannot claim the ID of another one.
+    case hello(protocolVersion: Int, deviceID: String, deviceName: String, proof: Data)
     /// Mac to iPhone: the iPhone now controls the Mac.
     case welcome(macName: String)
     /// Mac to iPhone: another iPhone controls the Mac. This iPhone waits on standby.

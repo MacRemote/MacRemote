@@ -115,10 +115,15 @@ import UIKit
         case .connecting:
             break
         case .ready:
+            guard let key = sessionKey, let secret = changed.sessionSecret else {
+                end(with: .failed("Could not start a secure session with the Mac."))
+                return
+            }
             changed.send(
                 .hello(
                     protocolVersion: MacRemoteKit.protocolVersion, deviceID: deviceID,
-                    deviceName: UIDevice.current.name))
+                    deviceName: UIDevice.current.name,
+                    proof: RemoteService.helloProof(key: key, sessionSecret: secret)))
         case .rejected:
             end(with: .keyRejected)
         case .failed(let reason):
