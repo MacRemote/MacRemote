@@ -78,7 +78,9 @@ struct SessionView: View {
                 Button {
                     showsSettings = true
                 } label: {
+                    // A plain button hits only its content: the shape makes the whole 44-point circle hit.
                     Image(systemName: "gearshape").font(.body.weight(.medium)).frame(width: 44, height: 44)
+                        .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
@@ -87,44 +89,59 @@ struct SessionView: View {
         }
     }
 
-    @ViewBuilder private var topRow: some View {
+    /// The action row. The titles show only when all three fit at their full size, for example not at large text
+    /// sizes or on a narrow iPhone; else the row shows the icons. VoiceOver still reads the titles.
+    private var topRow: some View {
         GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                actionButton("Recenter", systemImage: "scope") { controller?.send(.recenter) }
-                switch model.mode {
-                case .presenter:
-                    actionButton("Black", systemImage: "eye.slash") { controller?.send(.blackScreen) }
-                    actionButton("Air Mouse", systemImage: "cursorarrow.motionlines") { switchMode(to: .airMouse) }
-                case .airMouse:
-                    if controller?.rightClickArmed == true {
-                        Button(action: { controller?.toggleRightClick() }) {
-                            actionLabel("Right-click", systemImage: "contextualmenu.and.cursorarrow")
-                        }
-                        .mrProminentButton()
-                    } else {
-                        actionButton("Right-click", systemImage: "contextualmenu.and.cursorarrow") {
-                            controller?.toggleRightClick()
-                        }
+            ViewThatFits(in: .horizontal) {
+                if !dynamicTypeSize.isAccessibilitySize { actionRow(iconOnly: false) }
+                actionRow(iconOnly: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func actionRow(iconOnly: Bool) -> some View {
+        // The titles can shrink to 75 % (`actionLabel`); the row counts 85 % of their ideal width, which leaves room
+        // for the button padding that does not shrink.
+        EqualWidthRow(spacing: 8, idealScale: iconOnly ? 1 : 0.85) {
+            actionButton("Recenter", systemImage: "scope", iconOnly: iconOnly) { controller?.send(.recenter) }
+            switch model.mode {
+            case .presenter:
+                actionButton("Black", systemImage: "eye.slash", iconOnly: iconOnly) { controller?.send(.blackScreen) }
+                actionButton("Air Mouse", systemImage: "cursorarrow.motionlines", iconOnly: iconOnly) {
+                    switchMode(to: .airMouse)
+                }
+            case .airMouse:
+                if controller?.rightClickArmed == true {
+                    Button(action: { controller?.toggleRightClick() }) {
+                        actionLabel("Right-click", systemImage: "contextualmenu.and.cursorarrow", iconOnly: iconOnly)
                     }
-                    actionButton("Presenter", systemImage: "play.rectangle") { switchMode(to: .presenter) }
+                    .mrProminentButton()
+                } else {
+                    actionButton("Right-click", systemImage: "contextualmenu.and.cursorarrow", iconOnly: iconOnly) {
+                        controller?.toggleRightClick()
+                    }
+                }
+                actionButton("Presenter", systemImage: "play.rectangle", iconOnly: iconOnly) {
+                    switchMode(to: .presenter)
                 }
             }
         }
     }
 
-    private func actionButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(title, systemImage: systemImage) }
+    private func actionButton(
+        _ title: String, systemImage: String, iconOnly: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) { actionLabel(title, systemImage: systemImage, iconOnly: iconOnly) }
             .buttonStyle(.glass)
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
-        // At accessibility text sizes three labels do not fit in one row: show the icons. VoiceOver still reads the
-        // titles.
+    private func actionLabel(_ title: String, systemImage: String, iconOnly: Bool) -> some View {
         Label(title, systemImage: systemImage)
-            .labelStyle(ActionLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
+            .labelStyle(ActionLabelStyle(iconOnly: iconOnly))
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(0.75)
             .frame(maxWidth: .infinity, minHeight: 32)
     }
 
@@ -215,6 +232,30 @@ struct SessionView: View {
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, rest)
             : String(format: "%02d:%02d", minutes, rest)
+    }
+}
+
+/// A row of views with the same width. Its ideal width is the widest view times the count (times `idealScale` for
+/// views that can shrink), so that `ViewThatFits` rejects the row when the longest title does not fit in its share.
+private struct EqualWidthRow: Layout {
+    let spacing: CGFloat
+    let idealScale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let count = CGFloat(subviews.count)
+        let ideal = (sizes.map(\.width).max() ?? 0) * idealScale * count + spacing * max(0, count - 1)
+        return CGSize(width: proposal.width ?? ideal, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let count = CGFloat(subviews.count)
+        let width = (bounds.width - spacing * max(0, count - 1)) / max(1, count)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (width + spacing), y: bounds.minY),
+                proposal: ProposedViewSize(width: width, height: bounds.height))
+        }
     }
 }
 
