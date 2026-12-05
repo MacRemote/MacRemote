@@ -6,8 +6,8 @@ import SwiftUI
 ///
 /// - Presenter: tap for the next slide, swipe to change slides, hold for the laser, slide up for the spotlight and
 ///   the lock, slide sideways to resize.
-/// - Air Mouse: hold to move the cursor, tap to click, double-tap to double click, hold and slide up or down to
-///   scroll, double-tap and hold to drag.
+/// - Air Mouse: hold to move the cursor, tap to click, double-tap to double click, slide up or down without a hold
+///   to scroll, double-tap and hold to drag.
 struct SessionView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase

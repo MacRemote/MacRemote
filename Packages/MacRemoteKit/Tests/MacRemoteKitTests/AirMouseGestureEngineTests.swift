@@ -76,18 +76,29 @@ struct AirMouseGestureEngineTests {
         #expect(d.up(200, 300, at: 1) == [.motion(false)])
     }
 
-    @Test func holdThenSlideScrolls() {
+    /// A quick slide without a hold scrolls, like a page on the phone. Thumb up scrolls the content down
+    /// (positive).
+    @Test func quickSlideScrolls() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        #expect(d.move(200, 285, at: 0.05) == [.scroll(dy: 30)])
+        #expect(d.move(200, 275, at: 0.1) == [.scroll(dy: 20)])
+        #expect(d.move(200, 285, at: 0.15) == [.scroll(dy: -20)])
+        #expect(d.tick(0.4).isEmpty)
+        #expect(d.up(200, 285, at: 0.5).isEmpty)
+    }
+
+    /// During a hold, the cursor follows the phone and thumb movement does nothing: a quick slide does not stop
+    /// the cursor and does not scroll.
+    @Test func holdIgnoresThumbSlide() {
         var d = Driver()
         _ = d.down(200, 300, at: 0)
         _ = d.tick(0.31)
-        // A quick slide up: the pointer stops and the content scrolls down (positive).
-        let start = d.move(200, 276, at: 0.4)
-        #expect(start.contains(.motion(false)))
-        let up = d.move(200, 266, at: 0.45)
-        #expect(up == [.scroll(dy: 20)])
-        let down = d.move(200, 276, at: 0.5)
-        #expect(down == [.scroll(dy: -20)])
-        #expect(d.up(200, 276, at: 0.6).isEmpty)
+        var outputs = d.move(200, 270, at: 0.35)
+        outputs += d.move(200, 230, at: 0.4)
+        outputs += d.move(200, 290, at: 0.45)
+        #expect(outputs.isEmpty)
+        #expect(d.up(200, 290, at: 0.6) == [.motion(false)])
     }
 
     @Test func sidewaysDuringHoldKeepsMoving() {
@@ -128,7 +139,8 @@ struct AirMouseGestureEngineTests {
         #expect(d.engine.cancelled(1, time: 0.1).isEmpty)
     }
 
-    @Test func moveWithoutHoldDoesNothing() {
+    /// Only a vertical slide scrolls. A sideways slide without a hold does nothing.
+    @Test func sidewaysSlideWithoutHoldDoesNothing() {
         var d = Driver()
         _ = d.down(200, 300, at: 0)
         #expect(d.move(260, 300, at: 0.05).isEmpty)
