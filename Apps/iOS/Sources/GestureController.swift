@@ -111,6 +111,11 @@ import Observation
         }
     }
 
+    /// True while the gesture engine needs ticks without a finger down, for example while a scroll coasts.
+    var needsTicks: Bool {
+        mode == .airMouse && airEngine.needsTicks
+    }
+
     func tick(time: TimeInterval) {
         switch mode {
         case .presenter: handle(engine.tick(time: time))

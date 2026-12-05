@@ -15,6 +15,15 @@ public struct AirMouseThresholds: Sendable {
     public var holdDuration: TimeInterval = 0.3
     /// A scroll moves the content this many points for each point of thumb movement.
     public var scrollGain: Double = 2
+    /// A scroll coasts after the thumb lifts at this speed or faster, in thumb points per second.
+    public var coastMinSpeed: Double = 300
+    /// A coast stops below this speed, in thumb points per second.
+    public var coastStopSpeed: Double = 20
+    /// The speed of a coast is multiplied by this value each millisecond (the normal deceleration rate of iOS
+    /// scroll views).
+    public var coastDecay: Double = 0.998
+    /// The thumb speed at lift comes from the movement in this last time.
+    public var coastVelocityWindow: TimeInterval = 0.08
     /// A touch with a larger major radius is a palm. iOS reports the radius in steps of about 12 pt (24.2, 36.3,
     /// 48.4, 60.5). A thumb reports up to 48.4 pt; a palm reports more.
     public var palmRadius: CGFloat = 50
@@ -34,6 +43,21 @@ public struct AirMouseGestureEngine: Sendable {
         var start: TimeInterval
         /// True when the touch started soon after a tap and near it: a second tap, or a drag.
         var afterTap: Bool
+        /// True when the touch stopped a coast. Like on the iPhone, its tap does not click.
+        var stoppedCoast = false
+    }
+
+    private struct Scroll {
+        /// The thumb's last y.
+        var lastY: CGFloat
+        /// The thumb positions of the last ``AirMouseThresholds/coastVelocityWindow``.
+        var samples: [(y: CGFloat, time: TimeInterval)]
+    }
+
+    private struct Coast {
+        /// The thumb speed in points per second. Positive: thumb up, content down.
+        var speed: Double
+        var time: TimeInterval
     }
 
     private enum Phase {
@@ -41,8 +65,10 @@ public struct AirMouseGestureEngine: Sendable {
         case pending(Pending)
         /// The pointer follows the phone.
         case holding
-        /// The thumb scrolls. The value is the thumb's last y.
-        case scrolling(CGFloat)
+        /// The thumb scrolls.
+        case scrolling(Scroll)
+        /// The thumb lifted after a fast scroll. The content keeps scrolling and slows down.
+        case coasting(Coast)
         /// The left button is down and the pointer follows the phone.
         case dragging
         /// The touch moved sideways before a hold. It has no more effect.
@@ -62,6 +88,14 @@ public struct AirMouseGestureEngine: Sendable {
         self.thresholds = thresholds
     }
 
+    /// True while the engine needs ``tick(time:)`` calls: a touch can become a hold, or the content coasts.
+    public var needsTicks: Bool {
+        switch phase {
+        case .pending, .coasting: true
+        case .idle, .holding, .scrolling, .dragging, .spent: false
+        }
+    }
+
     /// Forgets the touch in progress. A drag releases its button.
     public mutating func reset() -> [GestureOutput] {
         let outputs = finish()
@@ -78,6 +112,10 @@ public struct AirMouseGestureEngine: Sendable {
     {
         guard tracked == nil, radius <= thresholds.palmRadius else { return [] }
         tracked = touch
+        if case .coasting = phase {
+            phase = .pending(Pending(origin: point, start: time, afterTap: false, stoppedCoast: true))
+            return []
+        }
         let afterTap = lastTap.map {
             time - $0.time <= thresholds.doubleTapWindow
                 && hypot(point.x - $0.point.x, point.y - $0.point.y) < thresholds.doubleTapDistance
@@ -97,10 +135,15 @@ public struct AirMouseGestureEngine: Sendable {
                 phase = .spent
                 return []
             }
-            return scroll(from: pending.origin.y, to: point.y)
-        case .scrolling(let lastY):
-            return scroll(from: lastY, to: point.y)
-        case .idle, .holding, .dragging, .spent:
+            var scroll = Scroll(lastY: pending.origin.y, samples: [(pending.origin.y, pending.start)])
+            let outputs = move(&scroll, to: point.y, time: time)
+            phase = .scrolling(scroll)
+            return outputs
+        case .scrolling(var scroll):
+            let outputs = move(&scroll, to: point.y, time: time)
+            phase = .scrolling(scroll)
+            return outputs
+        case .idle, .holding, .coasting, .dragging, .spent:
             // During a hold, the thumb moves while the hand moves the phone. The pointer keeps following the phone.
             return []
         }
@@ -110,6 +153,11 @@ public struct AirMouseGestureEngine: Sendable {
         guard touch == tracked else { return [] }
         let ended = phase
         tracked = nil
+        if case .scrolling(var scroll) = ended {
+            let outputs = move(&scroll, to: point.y, time: time)
+            phase = coast(after: scroll, time: time)
+            return outputs
+        }
         guard case .pending(let pending) = ended else {
             let outputs = finish()
             phase = .idle
@@ -119,6 +167,10 @@ public struct AirMouseGestureEngine: Sendable {
         guard time - pending.start <= thresholds.tapDuration,
             hypot(point.x - pending.origin.x, point.y - pending.origin.y) < thresholds.slop
         else { return [] }
+        if pending.stoppedCoast {
+            lastTap = nil
+            return []
+        }
         if rightClickArmed {
             rightClickArmed = false
             lastTap = nil
@@ -141,8 +193,14 @@ public struct AirMouseGestureEngine: Sendable {
     }
 
     public mutating func tick(time: TimeInterval) -> [GestureOutput] {
-        guard case .pending(let pending) = phase else { return [] }
-        return startHold(pending, time: time)
+        switch phase {
+        case .pending(let pending):
+            return startHold(pending, time: time)
+        case .coasting(let coast):
+            return advance(coast, to: time)
+        case .idle, .holding, .scrolling, .dragging, .spent:
+            return []
+        }
     }
 
     // MARK: Private
@@ -158,10 +216,34 @@ public struct AirMouseGestureEngine: Sendable {
         return [.motion(true), .haptic(.toolOn)]
     }
 
-    private mutating func scroll(from lastY: CGFloat, to y: CGFloat) -> [GestureOutput] {
-        phase = .scrolling(y)
+    private func move(_ scroll: inout Scroll, to y: CGFloat, time: TimeInterval) -> [GestureOutput] {
+        let lastY = scroll.lastY
+        scroll.lastY = y
+        scroll.samples.append((y, time))
+        scroll.samples.removeAll { time - $0.time > thresholds.coastVelocityWindow }
         // Thumb up (negative screen dy) scrolls the content down.
         return y == lastY ? [] : [.scroll(dy: Double(lastY - y) * thresholds.scrollGain)]
+    }
+
+    /// The phase after the thumb lifts from a scroll: a coast when the thumb moved fast enough just before.
+    private func coast(after scroll: Scroll, time: TimeInterval) -> Phase {
+        guard let first = scroll.samples.first, let last = scroll.samples.last, last.time > first.time else {
+            return .idle
+        }
+        let speed = Double(first.y - last.y) / (last.time - first.time)
+        return abs(speed) >= thresholds.coastMinSpeed ? .coasting(Coast(speed: speed, time: time)) : .idle
+    }
+
+    private mutating func advance(_ coast: Coast, to time: TimeInterval) -> [GestureOutput] {
+        let elapsed = time - coast.time
+        guard elapsed > 0 else { return [] }
+        // The speed falls by `coastDecay` each millisecond. The distance is the integral of the speed.
+        let perSecond = log(thresholds.coastDecay) * 1000
+        let factor = exp(perSecond * elapsed)
+        let distance = coast.speed * (factor - 1) / perSecond
+        let speed = coast.speed * factor
+        phase = abs(speed) < thresholds.coastStopSpeed ? .idle : .coasting(Coast(speed: speed, time: time))
+        return [.scroll(dy: distance * thresholds.scrollGain)]
     }
 
     /// The outputs that end a hold or a drag.
@@ -171,7 +253,7 @@ public struct AirMouseGestureEngine: Sendable {
             return [.motion(false)]
         case .dragging:
             return [.button(.left, down: false), .motion(false)]
-        case .idle, .pending, .scrolling, .spent:
+        case .idle, .pending, .scrolling, .coasting, .spent:
             return []
         }
     }

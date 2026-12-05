@@ -88,6 +88,62 @@ struct AirMouseGestureEngineTests {
         #expect(d.up(200, 285, at: 0.5).isEmpty)
     }
 
+    /// A fast flick at 1000 pt/s: drives a flick and returns the scroll of the ticks until `end`, one tick per
+    /// 1/60 s.
+    private func flickAndCoast(_ d: inout Driver, until end: TimeInterval) -> [Double] {
+        _ = d.down(200, 300, at: 0)
+        _ = d.move(200, 280, at: 0.02)
+        _ = d.move(200, 260, at: 0.04)
+        _ = d.up(200, 240, at: 0.06)
+        var scrolls: [Double] = []
+        var t = 0.06
+        while t < end {
+            t += 1.0 / 60
+            for case .scroll(let dy) in d.tick(t) { scrolls.append(dy) }
+        }
+        return scrolls
+    }
+
+    /// After a fast flick, the content keeps scrolling and slows down, like a page on the iPhone.
+    @Test func fastFlickCoastsAndSlowsDown() {
+        var d = Driver()
+        let scrolls = flickAndCoast(&d, until: 0.5)
+        #expect(scrolls.count >= 20)
+        #expect(scrolls.allSatisfy { $0 > 0 })
+        #expect(scrolls.last! < scrolls.first!)
+        #expect(d.engine.needsTicks)
+    }
+
+    /// The coast stops by itself after a finite distance.
+    @Test func coastStops() {
+        var d = Driver()
+        let scrolls = flickAndCoast(&d, until: 6)
+        let total = scrolls.reduce(0, +)
+        #expect(total > 500 && total < 2000)
+        #expect(!d.engine.needsTicks)
+        #expect(d.tick(7).isEmpty)
+    }
+
+    /// A thumb that stops before it lifts does not coast.
+    @Test func restBeforeLiftDoesNotCoast() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0)
+        _ = d.move(200, 260, at: 0.04)
+        #expect(d.up(200, 260, at: 0.3).isEmpty)
+        #expect(d.tick(0.32).isEmpty)
+        #expect(!d.engine.needsTicks)
+    }
+
+    /// A touch stops the coast, and that tap does not click.
+    @Test func touchStopsCoastWithoutClick() {
+        var d = Driver()
+        _ = flickAndCoast(&d, until: 0.1)
+        #expect(d.down(200, 300, at: 0.11).isEmpty)
+        #expect(d.tick(0.13).isEmpty)
+        #expect(d.up(200, 300, at: 0.15).isEmpty)
+        #expect(d.tap(at: 1) == [.click(.left), .haptic(.tick)])
+    }
+
     /// During a hold, the cursor follows the phone and thumb movement does nothing: a quick slide does not stop
     /// the cursor and does not scroll.
     @Test func holdIgnoresThumbSlide() {
