@@ -6,6 +6,7 @@ import SwiftUI
 enum SettingsKey {
     static let sensitivity = "sensitivity"
     static let haptics = "haptics"
+    static let peerToPeer = "peerToPeer"
 }
 
 /// The iPhone settings: appearance, motion sensitivity, haptics and paired Macs.
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
     @AppStorage(SettingsKey.sensitivity) private var sensitivity = MotionMapper.defaultSensitivity
     @AppStorage(SettingsKey.haptics) private var haptics = true
+    @AppStorage(SettingsKey.peerToPeer) private var peerToPeer = true
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
 
@@ -48,6 +50,19 @@ struct SettingsView: View {
                 Slider(value: $sensitivity, in: 0...1)
                 Toggle("Haptics", isOn: $haptics)
                     .foregroundStyle(Color.mr.text2)
+            }
+            .padding(14)
+            .mrCard()
+
+            VStack(alignment: .leading, spacing: 10) {
+                MRSectionLabel("connection")
+                Toggle(PeerToPeerPolicy.settingTitle, isOn: $peerToPeer)
+                    .foregroundStyle(Color.mr.text2)
+                    .onChange(of: peerToPeer) { model.peerToPeerChanged() }
+                Text(PeerToPeerPolicy.settingHelp)
+                    .font(.mrSmall)
+                    .foregroundStyle(Color.mr.text3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
             .mrCard()

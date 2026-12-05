@@ -2,6 +2,7 @@ import Foundation
 import MacRemoteKit
 import Network
 import Observation
+import os
 
 /// Advertises the session service and lets one paired iPhone control the Mac at a time.
 ///
@@ -32,25 +33,43 @@ import Observation
     private(set) var standbyDevices: [StandbyDevice] = []
     /// The control mode of the active session.
     private(set) var mode: RemoteMode = .presenter
+    /// The links that carried motion of the active session in the last ``MotionLinkStatus/window``.
+    private(set) var motionLinks: Set<MotionLinkStatus.Link> = []
     /// The presenter tool state of the active session. The overlay draws it.
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
 
     private let injector: InputInjector
+    /// Moves the cursor in Air Mouse mode once per display frame.
+    private let cursor: CursorMover
     /// The overlay display and the slide target.
     let tracker: PresentationTracker
     private let store: any PairingStore
     private var listener: NWListener?
+    /// Whether the current listener uses peer-to-peer Wi-Fi.
+    private var listenerPeerToPeer = PeerToPeerSetting.isOn
+    private let log = Logger(subsystem: "me.shengtuo.macremote", category: "network")
     private var gate = ConnectionGate<ObjectIdentifier>()
     private var channels: [ObjectIdentifier: RemoteChannel] = [:]
     /// The paired device ID and name of each connection, from its hello.
     private var devices: [ObjectIdentifier: (id: String, name: String)] = [:]
     private var expiryTask: Task<Void, Never>?
+    private var motionLink: MotionLink?
+    private var motionSession: MotionSession?
+    private var motionReceiver = MotionReceiver()
+    private var motionReadySent = false
+    /// Whether the Mac confirmed the current Bluetooth subscription to the phone.
+    private var bluetoothReadySent = false
+    private var bluetoothCentral: BluetoothMotionCentral?
+    private var linkStatus = MotionLinkStatus()
+    /// Refreshes ``motionLinks`` while a session is active, so that a link that stops drops off.
+    private var linkTimer: Timer?
 
     init(
         injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
         macName: String
     ) {
         self.injector = injector
+        cursor = CursorMover(injector: injector)
         self.tracker = tracker
         defer {
             // The pointer stays on the overlay display: a new display starts with the pointer at its center.
@@ -99,6 +118,12 @@ import Observation
         promoted(id)
     }
 
+    /// Turns peer-to-peer Wi-Fi on or off for this Mac.
+    func setPeerToPeer(_ on: Bool) {
+        PeerToPeerSetting.isOn = on
+        updateListenerPeerToPeer()
+    }
+
     /// Runs `work` on the main actor, in the order of the calls.
     private nonisolated static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated(work) }
@@ -119,15 +144,33 @@ import Observation
     private func reloadKeys() {
         guard loadPairedDevices() else { return }
         // A new listener takes the new keys. Open connections stay.
+        restartListener()
+    }
+
+    private func restartListener() {
         listener?.cancel()
         listener = nil
         startListener()
     }
 
+    /// Restarts the listener when the peer-to-peer policy changes. While a session over the Wi-Fi network is
+    /// active, the listener does not use peer-to-peer, so the radio stays on the network channel.
+    private func updateListenerPeerToPeer() {
+        let activeIsPeerToPeer = gate.active.flatMap { channels[$0]?.usesPeerToPeer }
+        let wanted = PeerToPeerPolicy.listenerUsesPeerToPeer(
+            settingOn: PeerToPeerSetting.isOn, activeSessionIsPeerToPeer: activeIsPeerToPeer)
+        guard wanted != listenerPeerToPeer else { return }
+        listenerPeerToPeer = wanted
+        log.info(
+            "Listener peer-to-peer: \(wanted), active session peer-to-peer: \(String(describing: activeIsPeerToPeer))")
+        restartListener()
+    }
+
     private func startListener() {
         let keys = Dictionary(uniqueKeysWithValues: pairedDevices.map { ($0.id, $0.key) })
         do {
-            let listener = try NWListener(using: RemoteService.serverParameters(keys: keys))
+            let listener = try NWListener(
+                using: RemoteService.serverParameters(keys: keys, peerToPeer: listenerPeerToPeer))
             listener.service = NWListener.Service(
                 type: RemoteService.bonjourType, txtRecord: RemoteService.txtRecord(macID: macID))
             listener.stateUpdateHandler = { [weak self, weak listener] state in
@@ -192,8 +235,11 @@ import Observation
                 // The session ended: the overlay tool must not stay on screen, and no button stays down.
                 presenterState.reset()
                 injector.releaseAll()
+                cursor.stop()
                 tracker.stop()
+                stopMotion()
                 status = .waiting
+                updateListenerPeerToPeer()
             }
             updateStandby()
         case .connecting, .ready:
@@ -237,8 +283,11 @@ import Observation
         case .hello, .ping, .welcome, .inUse, .released, .result:
             break
         case .button(let button, let down):
-            // A release always applies, so that no button stays down after a mode change.
-            if mode == .airMouse || !down { injector.setButton(button, down: down) }
+            // A release always applies, so that no button stays down after a mode change. The cursor goes to the
+            // target first, so that the button acts where the phone points.
+            if mode == .airMouse || !down {
+                injector.setButton(button, down: down, at: cursor.snapToTarget())
+            }
         case .scroll(let dy):
             if mode == .airMouse { injector.scroll(dy: dy) }
         case .mode(let mode):
@@ -249,14 +298,12 @@ import Observation
                 presenterState.reset()
             case .presenter:
                 injector.releaseAll()
+                cursor.stop()
             }
-        case .pointerDelta(let dx, let dy):
-            switch mode {
-            case .presenter:
-                presenterState.movePointer(dx: dx, dy: dy, in: tracker.overlayFrame)
-            case .airMouse:
-                injector.movePointer(by: PointerDelta(dx: dx, dy: dy))
-            }
+        case .motion(let packet):
+            if let sample = motionSession?.open(packet) { receivedMotion(sample, via: .tcp, from: id) }
+        case .motionSetup, .motionReady, .bluetoothReady:
+            break
         case .command(let commandID, let command):
             Task {
                 let failure = await run(command)
@@ -281,14 +328,14 @@ import Observation
             tracker.refresh()
             return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
-            injector.click(button)
+            injector.click(button, at: cursor.snapToTarget())
         case .doubleClick:
-            injector.doubleClick()
+            injector.doubleClick(at: cursor.snapToTarget())
         case .recenter:
             let frame = tracker.overlayFrame
             switch mode {
             case .presenter: presenterState.recenter(in: frame)
-            case .airMouse: injector.movePointer(to: CGPoint(x: frame.midX, y: frame.midY))
+            case .airMouse: cursor.moveTo(CGPoint(x: frame.midX, y: frame.midY))
             }
         }
         return nil
@@ -322,6 +369,7 @@ import Observation
         mode = .presenter
         presenterState.reset()
         injector.releaseAll()
+        cursor.stop()
         tracker.start()
         presenterState.recenter(in: tracker.overlayFrame)
     }
@@ -335,6 +383,82 @@ import Observation
         channels[id]?.send(.welcome(macName: macName))
         status = .connected(deviceName: devices[id]?.name ?? "iPhone")
         updateStandby()
+        updateListenerPeerToPeer()
+        startMotion(for: id)
+    }
+
+    // MARK: Motion
+
+    /// Opens the UDP and Bluetooth motion links of a new active session and sends its setup to the phone.
+    private func startMotion(for id: ObjectIdentifier) {
+        stopMotion()
+        guard let deviceID = devices[id]?.id, let key = pairedDevices.first(where: { $0.id == deviceID })?.key
+        else { return }
+        let (session, salt) = MotionSession.random(pairingKey: key)
+        motionSession = session
+        // The motion link follows the peer-to-peer rule of the session listener.
+        let link = MotionLink(session: session, peerToPeer: listenerPeerToPeer) { [weak self] sample in
+            self?.receivedMotion(sample, via: .udp, from: id)
+        }
+        // Port 0 tells the phone that UDP is not available: it sends motion over the TLS session.
+        link.start { [weak self] port in
+            guard let self, gate.active == id else { return }
+            channels[id]?.send(.motionSetup(port: port ?? 0, token: session.token, salt: salt))
+        }
+        motionLink = link
+        bluetoothCentral = BluetoothMotionCentral(
+            name: session.bluetoothName,
+            onSubscribed: { [weak self] in self?.bluetoothReadySent = false },
+            onPacket: { [weak self] packet in
+                guard let self, let sample = motionSession?.open(packet) else { return }
+                receivedMotion(sample, via: .bluetooth, from: id)
+            })
+        linkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMotionLinks() }
+        }
+    }
+
+    private func stopMotion() {
+        motionLink?.stop()
+        motionLink = nil
+        motionSession = nil
+        motionReceiver = MotionReceiver()
+        motionReadySent = false
+        bluetoothReadySent = false
+        bluetoothCentral?.stop()
+        bluetoothCentral = nil
+        linkTimer?.invalidate()
+        linkTimer = nil
+        linkStatus = MotionLinkStatus()
+        motionLinks = []
+    }
+
+    /// Applies a motion packet of the active session. The same packet can come over more than one link: the
+    /// receiver applies the first copy and ignores the others.
+    private func receivedMotion(_ sample: MotionSample, via link: MotionLinkStatus.Link, from id: ObjectIdentifier) {
+        guard gate.active == id else { return }
+        if link == .udp, !motionReadySent {
+            motionReadySent = true
+            channels[id]?.send(.motionReady)
+        }
+        if link == .bluetooth, !bluetoothReadySent {
+            bluetoothReadySent = true
+            channels[id]?.send(.bluetoothReady)
+        }
+        linkStatus.received(via: link, at: ProcessInfo.processInfo.systemUptime)
+        if !motionLinks.contains(link) { refreshMotionLinks() }
+        guard let delta = motionReceiver.receive(sample) else { return }
+        switch mode {
+        case .presenter:
+            presenterState.movePointer(dx: delta.dx, dy: delta.dy, in: tracker.overlayFrame)
+        case .airMouse:
+            cursor.move(by: delta)
+        }
+    }
+
+    private func refreshMotionLinks() {
+        let links = linkStatus.links(at: ProcessInfo.processInfo.systemUptime)
+        if links != motionLinks { motionLinks = links }
     }
 
     private func updateStandby() {

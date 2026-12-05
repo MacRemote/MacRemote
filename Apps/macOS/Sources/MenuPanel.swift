@@ -11,6 +11,7 @@ struct MenuPanel: View {
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.defaultValue
     @AppStorage(OverlayLookSettings.laserColorKey) private var laserColor = OverlayLookSettings.LaserColor.red
     @AppStorage(OverlayLookSettings.dimLevelKey) private var dimLevel = OverlayLookSettings.defaultDimLevel
+    @State private var peerToPeer = PeerToPeerSetting.isOn
     @Environment(\.openWindow) private var openWindow
 
     private var tracker: PresentationTracker { server.tracker }
@@ -65,11 +66,24 @@ struct MenuPanel: View {
                 StatusDot(color: statusColor)
                 Text(statusText).foregroundStyle(Color.mr.text).lineLimit(2)
             }
+            if let motionText {
+                Text(motionText).font(.mrSmall).foregroundStyle(Color.mr.text3)
+            }
             ForEach(server.standbyDevices) { device in
                 Button("Switch to \(device.name)") { server.switchTo(deviceID: device.id) }
                     .buttonStyle(MRButtonStyle(.ghost))
             }
         }
+    }
+
+    private var motionText: String? {
+        let links = server.motionLinks
+        let names = [
+            links.contains(.udp) ? "UDP" : nil,
+            links.contains(.bluetooth) ? "Bluetooth" : nil,
+            links.contains(.tcp) && !links.contains(.udp) ? "TCP (fallback)" : nil,
+        ].compactMap(\.self)
+        return names.isEmpty ? nil : "Motion: " + names.joined(separator: " + ")
     }
 
     private var targetSection: some View {
@@ -162,6 +176,18 @@ struct MenuPanel: View {
             .labelsHidden()
             .onChange(of: appearance) { _, newValue in newValue.applyToApplication() }
             LoginItemToggle(title: "Open at Login")
+            Toggle(
+                PeerToPeerPolicy.settingTitle,
+                isOn: Binding(
+                    get: { peerToPeer },
+                    set: {
+                        peerToPeer = $0
+                        server.setPeerToPeer($0)
+                    }))
+            Text(PeerToPeerPolicy.settingHelp)
+                .font(.mrSmall)
+                .foregroundStyle(Color.mr.text3)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

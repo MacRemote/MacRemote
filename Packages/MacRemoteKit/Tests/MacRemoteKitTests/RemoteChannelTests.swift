@@ -17,7 +17,7 @@ private final class LoopbackServer: Sendable {
 
     init(keys: [String: SymmetricKey] = ["phone": testKey], heartbeat: RemoteChannel.Heartbeat? = .standard) throws {
         self.heartbeat = heartbeat
-        let parameters = RemoteService.serverParameters(keys: keys)
+        let parameters = RemoteService.serverParameters(keys: keys, peerToPeer: true)
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
     }
@@ -79,7 +79,8 @@ private func connectClient(
     heartbeat: RemoteChannel.Heartbeat? = .standard
 ) -> (RemoteChannel, StateLog) {
     let connection = NWConnection(
-        host: "127.0.0.1", port: port, using: RemoteService.clientParameters(deviceID: deviceID, key: key))
+        host: "127.0.0.1", port: port,
+        using: RemoteService.clientParameters(deviceID: deviceID, key: key, peerToPeer: true))
     let channel = RemoteChannel(connection: connection)
     let states = StateLog()
     channel.start(heartbeat: heartbeat, onState: { state in states.append(state) }, onMessage: { _ in })
@@ -104,6 +105,18 @@ struct RemoteChannelTests {
                 .hello(protocolVersion: 4, deviceID: "phone", deviceName: "Test"), .command(id: 1, .slide(.next)),
             ]
         )
+    }
+
+    @Test func loopbackIsNotPeerToPeer() async throws {
+        let server = try LoopbackServer()
+        defer { server.stop() }
+        let port = try await server.start()
+        let (client, states) = connectClient(to: port)
+        defer { client.cancel() }
+
+        #expect(await waitUntil { states.contains(.ready) })
+        #expect(!client.usesPeerToPeer)
+        #expect(client.remoteHost == "127.0.0.1")
     }
 
     @Test func wrongKeyNeverDelivers() async throws {

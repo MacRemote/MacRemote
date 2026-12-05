@@ -20,28 +20,35 @@ public enum RemoteService {
     }
 
     /// Parameters for an iPhone session. The PSK identity is the iPhone's ID, and the key is its pairing key.
-    public static func clientParameters(deviceID: String, key: SymmetricKey) -> NWParameters {
-        sessionParameters(keys: [deviceID: key])
+    public static func clientParameters(deviceID: String, key: SymmetricKey, peerToPeer: Bool) -> NWParameters {
+        sessionParameters(keys: [deviceID: key], peerToPeer: peerToPeer)
     }
 
     /// Parameters for the Mac's session listener. It accepts each paired iPhone with that iPhone's own key.
     /// A connection with an unknown identity or a wrong key fails in the TLS handshake.
-    public static func serverParameters(keys: [String: SymmetricKey]) -> NWParameters {
+    public static func serverParameters(keys: [String: SymmetricKey], peerToPeer: Bool) -> NWParameters {
         guard !keys.isEmpty else {
             // TLS needs at least one key. A random key that no device has accepts nothing.
-            return sessionParameters(keys: [UUID().uuidString: SymmetricKey(size: .bits256)])
+            return sessionParameters(keys: [UUID().uuidString: SymmetricKey(size: .bits256)], peerToPeer: peerToPeer)
         }
-        return sessionParameters(keys: keys)
+        return sessionParameters(keys: keys, peerToPeer: peerToPeer)
     }
 
     /// Parameters for the pairing exchange: plain TCP. The pairing protocol protects itself.
-    public static func pairingParameters() -> NWParameters {
+    public static func pairingParameters(peerToPeer: Bool) -> NWParameters {
         let parameters = NWParameters(tls: nil, tcp: tcpOptions())
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = peerToPeer
         return parameters
     }
 
-    private static func sessionParameters(keys: [String: SymmetricKey]) -> NWParameters {
+    /// Parameters for motion packets: plain UDP. Each packet is sealed with the motion key of the session.
+    public static func motionParameters(peerToPeer: Bool) -> NWParameters {
+        let parameters = NWParameters.udp
+        parameters.includePeerToPeer = peerToPeer
+        return parameters
+    }
+
+    private static func sessionParameters(keys: [String: SymmetricKey], peerToPeer: Bool) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let security = tls.securityProtocolOptions
         for (identity, key) in keys.sorted(by: { $0.key < $1.key }) {
@@ -57,7 +64,7 @@ public enum RemoteService {
         sec_protocol_options_set_max_tls_protocol_version(security, .TLSv12)
 
         let parameters = NWParameters(tls: tls, tcp: tcpOptions())
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = peerToPeer
         return parameters
     }
 
