@@ -31,10 +31,14 @@ public struct PresenterState: Sendable, Equatable {
         self.locked = tool != nil && locked
     }
 
-    /// Changes the size level of a tool. The level stays in ``levelRange``.
+    /// Changes the size level of a tool. The level stays in ``levelRange``. `steps` comes from the network, so a
+    /// very large value must not overflow.
     public mutating func resize(_ tool: PresenterTool, steps: Int) {
-        sizeLevels[tool] = Self.clamp(sizeLevel(tool) + steps)
+        let span = levelRangeSpan
+        sizeLevels[tool] = Self.clamp(sizeLevel(tool) + min(max(steps, -span), span))
     }
+
+    private var levelRangeSpan: Int { Self.levelRange.upperBound - Self.levelRange.lowerBound }
 
     /// Sets the size level of a tool. The level stays in ``levelRange``.
     public mutating func setSizeLevel(_ tool: PresenterTool, to level: Int) {

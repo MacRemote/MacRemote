@@ -9,6 +9,7 @@ import MacRemoteKit
     private static let rightArrowKey: CGKeyCode = 124
     private static let leftArrowKey: CGKeyCode = 123
     private static let bKey: CGKeyCode = 11
+    private static let maxScroll = 10_000.0
 
     private let source = CGEventSource(stateID: .hidSystemState)
     /// The part of the movement that is smaller than one point. It is added to the next movement,
@@ -16,6 +17,8 @@ import MacRemoteKit
     private var remainder = CGPoint.zero
     /// The mouse buttons that MacRemote pressed and did not release yet.
     private(set) var pressedButtons: Set<MouseButton> = []
+    /// The part of the scroll that is smaller than one pixel. It is added to the next scroll.
+    private var scrollRemainder = 0.0
 
     /// Moves the pointer from its current location. The pointer stays on a display.
     func movePointer(by delta: PointerDelta) {
@@ -29,7 +32,60 @@ import MacRemoteKit
 
         let current = currentLocation()
         let target = PointerClamp.clamp(CGPoint(x: current.x + stepX, y: current.y + stepY), to: displayBounds())
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?
+        movePointer(to: target)
+    }
+
+    /// Moves the pointer to a point in global display coordinates. While a button is down, it is a drag.
+    func movePointer(to target: CGPoint) {
+        guard AccessibilityAccess.isGranted else { return }
+        let (type, button): (CGEventType, CGMouseButton) =
+            if pressedButtons.contains(.left) {
+                (.leftMouseDragged, .left)
+            } else if pressedButtons.contains(.right) {
+                (.rightMouseDragged, .right)
+            } else {
+                (.mouseMoved, .left)
+            }
+        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: target, mouseButton: button)?
+            .post(tap: .cghidEventTap)
+    }
+
+    /// Makes the last left click a double click: one down and up pair with click state 2. The first tap of a double
+    /// tap already sent the first click (click state 1), like a real mouse.
+    func doubleClick() {
+        guard AccessibilityAccess.isGranted else { return }
+        let location = currentLocation()
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(
+                mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 2)
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Presses or releases a mouse button, for a drag. ``releaseAll()`` releases a button that stays down.
+    func setButton(_ button: MouseButton, down: Bool) {
+        guard AccessibilityAccess.isGranted, pressedButtons.contains(button) != down else { return }
+        let (downType, upType, cgButton) = Self.events(for: button)
+        CGEvent(
+            mouseEventSource: source, mouseType: down ? downType : upType, mouseCursorPosition: currentLocation(),
+            mouseButton: cgButton)?
+            .post(tap: .cghidEventTap)
+        if down { pressedButtons.insert(button) } else { pressedButtons.remove(button) }
+    }
+
+    /// Scrolls by `dy` pixels. Positive `dy` scrolls the content down (shows what is further down).
+    func scroll(dy: Double) {
+        guard AccessibilityAccess.isGranted, dy.isFinite else { return }
+        // The value comes from the network. A very large value must not overflow the wheel value.
+        let wanted = min(max(dy, -Self.maxScroll), Self.maxScroll) + scrollRemainder
+        let step = wanted.rounded(.towardZero)
+        scrollRemainder = wanted - step
+        guard step != 0 else { return }
+        // A positive wheel value moves the content down, toward the top of the document.
+        CGEvent(
+            scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: Int32(-step), wheel2: 0,
+            wheel3: 0)?
             .post(tap: .cghidEventTap)
     }
 
@@ -37,12 +93,12 @@ import MacRemoteKit
     func click(_ button: MouseButton) {
         guard AccessibilityAccess.isGranted else { return }
         let location = currentLocation()
-        switch button {
-        case .left:
-            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)?
-                    .post(tap: .cghidEventTap)
-            }
+        let (down, up, cgButton) = Self.events(for: button)
+        for type in [down, up] {
+            let event = CGEvent(
+                mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.post(tap: .cghidEventTap)
         }
     }
 
@@ -62,11 +118,8 @@ import MacRemoteKit
     func releaseAll() {
         let location = currentLocation()
         for button in pressedButtons {
-            let (type, cgButton): (CGEventType, CGMouseButton) =
-                switch button {
-                case .left: (.leftMouseUp, .left)
-                }
-            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: cgButton)?
+            let (_, up, cgButton) = Self.events(for: button)
+            CGEvent(mouseEventSource: source, mouseType: up, mouseCursorPosition: location, mouseButton: cgButton)?
                 .post(tap: .cghidEventTap)
         }
         pressedButtons.removeAll()
@@ -98,6 +151,14 @@ import MacRemoteKit
     private func post(_ key: CGKeyCode, with send: (CGEvent) -> Void) {
         for isDown in [true, false] {
             if let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown) { send(event) }
+        }
+    }
+
+    /// The down and up event types and the button of a mouse button.
+    private static func events(for button: MouseButton) -> (down: CGEventType, up: CGEventType, button: CGMouseButton) {
+        switch button {
+        case .left: (.leftMouseDown, .leftMouseUp, .left)
+        case .right: (.rightMouseDown, .rightMouseUp, .right)
         }
     }
 

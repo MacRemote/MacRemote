@@ -5,7 +5,7 @@ import UIKit
 /// The touch area of the presenter screen. It sends every touch to the controller, and it runs a display link
 /// while a finger is down, so that a hold can start without movement.
 struct PresenterSurface: UIViewRepresentable {
-    let controller: PresenterController
+    let controller: GestureController
 
     func makeUIView(context: Context) -> PresenterTouchView {
         let view = PresenterTouchView()
@@ -23,7 +23,7 @@ struct PresenterSurface: UIViewRepresentable {
 }
 
 final class PresenterTouchView: UIView {
-    var controller: PresenterController?
+    var controller: GestureController?
 
     private var activeTouches = Set<ObjectIdentifier>()
     private var displayLink: CADisplayLink?
@@ -84,9 +84,9 @@ final class PresenterTouchView: UIView {
         stopDisplayLink()
     }
 
-    /// The display link runs only while a finger is down, to save battery.
+    /// The display link runs only while a finger is down or a scroll coasts, to save battery.
     private func updateDisplayLink() {
-        if activeTouches.isEmpty {
+        if activeTouches.isEmpty, !(controller?.needsTicks ?? false) {
             stopDisplayLink()
         } else if displayLink == nil {
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -103,6 +103,7 @@ final class PresenterTouchView: UIView {
     /// `CADisplayLink.timestamp` and `UITouch.timestamp` use the same clock (system uptime).
     @objc private func tick(_ link: CADisplayLink) {
         controller?.tick(time: link.timestamp)
+        updateDisplayLink()
     }
 
     private static func id(_ touch: UITouch) -> Int {

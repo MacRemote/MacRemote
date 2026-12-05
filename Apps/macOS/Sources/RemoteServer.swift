@@ -236,10 +236,20 @@ import Observation
         switch message {
         case .hello, .ping, .welcome, .inUse, .released, .result:
             break
+        case .button(let button, let down):
+            // A release always applies, so that no button stays down after a mode change.
+            if mode == .airMouse || !down { injector.setButton(button, down: down) }
+        case .scroll(let dy):
+            if mode == .airMouse { injector.scroll(dy: dy) }
         case .mode(let mode):
             self.mode = mode
-            // The overlay tool belongs to presenter mode.
-            if mode == .airMouse { presenterState.reset() }
+            switch mode {
+            case .airMouse:
+                // The overlay tool belongs to presenter mode.
+                presenterState.reset()
+            case .presenter:
+                injector.releaseAll()
+            }
         case .pointerDelta(let dx, let dy):
             switch mode {
             case .presenter:
@@ -272,8 +282,14 @@ import Observation
             return await injector.pressBlackScreenKey(to: tracker.resolved)
         case .click(let button):
             injector.click(button)
+        case .doubleClick:
+            injector.doubleClick()
         case .recenter:
-            presenterState.recenter(in: tracker.overlayFrame)
+            let frame = tracker.overlayFrame
+            switch mode {
+            case .presenter: presenterState.recenter(in: frame)
+            case .airMouse: injector.movePointer(to: CGPoint(x: frame.midX, y: frame.midY))
+            }
         }
         return nil
     }

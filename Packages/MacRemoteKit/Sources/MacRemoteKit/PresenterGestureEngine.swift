@@ -72,6 +72,14 @@ public enum GestureOutput: Sendable, Equatable {
     case haptic(Haptic)
     /// Show a hint, or hide it with `nil`.
     case hint(GestureHint?)
+    /// Air Mouse: click a mouse button.
+    case click(MouseButton)
+    /// Air Mouse: double click the left button.
+    case doubleClick
+    /// Air Mouse: press (`down`) or release a mouse button.
+    case button(MouseButton, down: Bool)
+    /// Air Mouse: scroll by `dy` points. Positive `dy` scrolls the content down.
+    case scroll(dy: Double)
 }
 
 /// Turns the touches on the presenter surface into presenter actions.
