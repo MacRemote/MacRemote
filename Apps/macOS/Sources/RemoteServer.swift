@@ -33,7 +33,7 @@ import os
     private(set) var standbyDevices: [StandbyDevice] = []
     /// The control mode of the active session.
     private(set) var mode: RemoteMode = .presenter
-    /// The links that carried motion of the active session in the last ``MotionLinkStatus/window``.
+    /// The links that carried the last hold of the active session (``MotionLinkStatus``).
     private(set) var motionLinks: Set<MotionLinkStatus.Link> = []
     /// The presenter tool state of the active session. The overlay draws it.
     private(set) var presenterState = PresenterState(sizeLevels: RemoteServer.loadSizeLevels())
@@ -61,8 +61,6 @@ import os
     private var bluetoothReadySent = false
     private var bluetoothCentral: BluetoothMotionCentral?
     private var linkStatus = MotionLinkStatus()
-    /// Refreshes ``motionLinks`` while a session is active, so that a link that stops drops off.
-    private var linkTimer: Timer?
 
     init(
         injector: InputInjector, tracker: PresentationTracker, store: any PairingStore, macID: String,
@@ -413,9 +411,6 @@ import os
                 guard let self, let sample = motionSession?.open(packet) else { return }
                 receivedMotion(sample, via: .bluetooth, from: id)
             })
-        linkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshMotionLinks() }
-        }
     }
 
     private func stopMotion() {
@@ -427,8 +422,6 @@ import os
         bluetoothReadySent = false
         bluetoothCentral?.stop()
         bluetoothCentral = nil
-        linkTimer?.invalidate()
-        linkTimer = nil
         linkStatus = MotionLinkStatus()
         motionLinks = []
     }
@@ -445,8 +438,9 @@ import os
             bluetoothReadySent = true
             channels[id]?.send(.bluetoothReady)
         }
-        linkStatus.received(via: link, at: ProcessInfo.processInfo.systemUptime)
-        if !motionLinks.contains(link) { refreshMotionLinks() }
+        linkStatus.received(via: link, hold: sample.hold, at: ProcessInfo.processInfo.systemUptime)
+        let links = linkStatus.links
+        if links != motionLinks { motionLinks = links }
         guard let delta = motionReceiver.receive(sample) else { return }
         switch mode {
         case .presenter:
@@ -454,11 +448,6 @@ import os
         case .airMouse:
             cursor.move(by: delta)
         }
-    }
-
-    private func refreshMotionLinks() {
-        let links = linkStatus.links(at: ProcessInfo.processInfo.systemUptime)
-        if links != motionLinks { motionLinks = links }
     }
 
     private func updateStandby() {

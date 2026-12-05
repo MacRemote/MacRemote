@@ -20,6 +20,8 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
     /// The centrals that subscribed and can get one packet in one notification.
     private var subscribers: Set<UUID> = []
     private var isConfirmed = false
+    /// The newest packet that the full send queue refused.
+    private var pending = PendingPacket()
 
     /// True when the Mac confirmed the link and it is still subscribed.
     var isReady: Bool { isConfirmed && !subscribers.isEmpty }
@@ -32,11 +34,12 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
             delegate: self, queue: .main, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
     }
 
-    /// Sends one packet. When the send queue is full, the packet is dropped: UDP or a later packet carries the
-    /// totals.
+    /// Sends one packet. When the send queue is full, the phone keeps the newest packet and sends it when the queue
+    /// has room, so that the last packet of a hold arrives.
     func send(_ packet: Data) {
         guard !subscribers.isEmpty, let manager else { return }
-        _ = manager.updateValue(packet, for: characteristic, onSubscribedCentrals: nil)
+        let characteristic = characteristic
+        pending.send(packet) { manager.updateValue($0, for: characteristic, onSubscribedCentrals: nil) }
     }
 
     /// The Mac confirmed that its packets arrive. The phone stops the advertising, so no other device connects.
@@ -50,6 +53,7 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
     func stop() {
         subscribers = []
         isConfirmed = false
+        pending.clear()
         manager?.stopAdvertising()
         manager?.removeAllServices()
         manager?.delegate = nil
@@ -60,6 +64,7 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
         guard peripheral.state == .poweredOn else {
             subscribers = []
             isConfirmed = false
+            pending.clear()
             return
         }
         let service = CBMutableService(type: CBUUID(string: BluetoothMotion.serviceUUID), primary: true)
@@ -86,10 +91,18 @@ final class BluetoothMotionPeripheral: NSObject, CBPeripheralManagerDelegate, @u
         _ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic
     ) {
         subscribers.remove(central.identifier)
+        if subscribers.isEmpty { pending.clear() }
         // The phone cannot tell which subscriber the Mac was. It waits for a new confirmation, and advertises
         // again so that the Mac can connect again, for example after the phone went out of range.
         isConfirmed = false
         advertise(peripheral)
+    }
+
+    /// The send queue has room again.
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        guard !subscribers.isEmpty else { return }
+        let characteristic = characteristic
+        pending.retry { peripheral.updateValue($0, for: characteristic, onSubscribedCentrals: nil) }
     }
 
     private func advertise(_ peripheral: CBPeripheralManager) {

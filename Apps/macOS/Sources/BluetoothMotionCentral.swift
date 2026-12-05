@@ -5,7 +5,8 @@ import os
 /// Receives the motion packets of one session over Bluetooth LE, as a second link next to UDP.
 ///
 /// The central connects only to a phone that advertises the Bluetooth name of the session. Each notification is one
-/// sealed motion packet. When Bluetooth is off or not allowed, nothing happens and motion uses Wi-Fi only.
+/// sealed motion packet. When Bluetooth is off or not allowed, nothing happens and motion uses Wi-Fi only. When a
+/// setup step fails or the connection closes, the central scans again after a wait (``BluetoothLinkSetup``).
 ///
 /// CoreBluetooth calls the delegate on the main queue, and the app uses this object on the main thread only.
 final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate, @unchecked Sendable {
@@ -20,6 +21,7 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
     private let characteristic = CBUUID(string: BluetoothMotion.characteristicUUID)
     private var manager: CBCentralManager?
     private var peripheral: CBPeripheral?
+    private var setup = BluetoothLinkSetup()
 
     /// - Parameters:
     ///   - onSubscribed: Called after each subscription, also after a reconnect. The phone then waits for a new
@@ -105,16 +107,25 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
     // MARK: CBPeripheralDelegate
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        for service in peripheral.services ?? [] where service.uuid == self.service {
-            peripheral.discoverCharacteristics([characteristic], for: service)
+        let service = error == nil ? peripheral.services?.first { $0.uuid == self.service } : nil
+        switch setup.servicesDiscovered(found: service != nil) {
+        case .discoverCharacteristic:
+            if let service { peripheral.discoverCharacteristics([characteristic], for: service) }
+        default:
+            disconnect(peripheral, reason: "no motion service")
         }
     }
 
     func peripheral(
         _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?
     ) {
-        for characteristic in service.characteristics ?? [] where characteristic.uuid == self.characteristic {
-            peripheral.setNotifyValue(true, for: characteristic)
+        let characteristic =
+            error == nil ? service.characteristics?.first { $0.uuid == self.characteristic } : nil
+        switch setup.characteristicDiscovered(found: characteristic != nil) {
+        case .subscribe:
+            if let characteristic { peripheral.setNotifyValue(true, for: characteristic) }
+        default:
+            disconnect(peripheral, reason: "no motion characteristic")
         }
     }
 
@@ -122,9 +133,21 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
         error: (any Error)?
     ) {
-        guard manager != nil, characteristic.isNotifying else { return }
-        log.notice("Bluetooth motion link ready")
-        MainActor.assumeIsolated { onSubscribed() }
+        guard manager != nil else { return }
+        switch setup.subscriptionChanged(isNotifying: error == nil && characteristic.isNotifying) {
+        case .ready:
+            log.notice("Bluetooth motion link ready")
+            MainActor.assumeIsolated { onSubscribed() }
+        default:
+            disconnect(peripheral, reason: "subscription failed")
+        }
+    }
+
+    /// The phone removed the motion service, for example after Bluetooth restarted on the phone.
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        if invalidatedServices.contains(where: { $0.uuid == service }) {
+            disconnect(peripheral, reason: "motion service removed")
+        }
     }
 
     func peripheral(
@@ -134,9 +157,18 @@ final class BluetoothMotionCentral: NSObject, CBCentralManagerDelegate, CBPeriph
         MainActor.assumeIsolated { onPacket(value) }
     }
 
+    /// Closes the connection. `didDisconnectPeripheral` then starts the next scan.
+    private func disconnect(_ peripheral: CBPeripheral, reason: String) {
+        log.notice("Bluetooth motion link setup failed: \(reason, privacy: .public)")
+        manager?.cancelPeripheralConnection(peripheral)
+    }
+
     private func reconnect() {
         if let peripheral { peripheral.delegate = nil }
         peripheral = nil
-        scan()
+        let delay = setup.connectionLost().components
+        let seconds = Double(delay.seconds) + Double(delay.attoseconds) / 1e18
+        // After `stop()`, `scan()` does nothing: the manager is gone.
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in self?.scan() }
     }
 }
