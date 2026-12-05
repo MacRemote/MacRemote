@@ -1,7 +1,7 @@
 /// The color tokens of one theme. The values come from the facet tokens with the Teal accent (hue 205).
 public struct ThemeColors: Sendable, Equatable {
     public var background: RGB
-    /// The touch surface.
+    /// The touch surface of the first look. The `mr-icons` tool still uses it.
     public var background2: RGB
     /// Buttons, cards and the icon tile.
     public var surface: RGB
@@ -18,6 +18,8 @@ public struct ThemeColors: Sendable, Equatable {
     public var danger: RGB
     /// The laser color. It is the same in both themes.
     public var laser: RGB
+    /// The fill of the touch surface: the accent hue with a low chroma, under the system glass controls.
+    public var canvas: RGB
 
     public static let laserColor = RGB(hex: 0xFF3B3B)
 
@@ -37,7 +39,8 @@ public struct ThemeColors: Sendable, Equatable {
             accentQuiet: OKLCH(0.6, 0.065, 205).srgb,
             onAccent: OKLCH(0.15, 0.012, 260).srgb,
             danger: OKLCH(0.76, 0.06, 15).srgb,
-            laser: laserColor)
+            laser: laserColor,
+            canvas: OKLCH(0.24, 0.02, 205).srgb)
     }()
 
     public static let light: ThemeColors = {
@@ -56,6 +59,7 @@ public struct ThemeColors: Sendable, Equatable {
             accentQuiet: OKLCH(0.64, 0.06, 205).srgb,
             onAccent: RGB(r: 1, g: 1, b: 1),
             danger: OKLCH(0.52, 0.07, 15).srgb,
-            laser: laserColor)
+            laser: laserColor,
+            canvas: OKLCH(0.96, 0.012, 205).srgb)
     }()
 }

@@ -23,6 +23,8 @@ public struct MRPalette: Sendable {
     public let onAccent: Color
     public let danger: Color
     public let laser: Color
+    /// The fill of the touch surface.
+    public let canvas: Color
 
     init(dark: ThemeColors, light: ThemeColors) {
         func token(_ path: KeyPath<ThemeColors, RGB>) -> Color {
@@ -41,6 +43,7 @@ public struct MRPalette: Sendable {
         onAccent = token(\.onAccent)
         danger = token(\.danger)
         laser = token(\.laser)
+        canvas = token(\.canvas)
     }
 }
 

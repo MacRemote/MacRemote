@@ -131,10 +131,18 @@ public struct DotGrid: View {
                 }
                 y += spacing
             }
-            context.fill(dots, with: .color(Color.mr.line2))
+            context.fill(dots, with: .color(Color.mr.accentQuiet.opacity(0.35)))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// The main action of a screen: a prominent glass button with the accent tint. The label uses the text color
+    /// for an accent fill, because the light dark-mode accent makes white text hard to read.
+    public func mrProminentButton() -> some View {
+        buttonStyle(.glassProminent).foregroundStyle(Color.mr.onAccent)
     }
 }
 

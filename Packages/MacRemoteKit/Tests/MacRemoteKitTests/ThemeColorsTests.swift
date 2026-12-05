@@ -7,7 +7,28 @@ func themeContrast(theme: ThemeColors) {
     #expect(contrastRatio(theme.text, theme.background) >= 7)
     #expect(contrastRatio(theme.text, theme.surface) >= 7)
     #expect(contrastRatio(theme.accent, theme.background) >= 4.5)
+}
+
+/// Prominent teal buttons put `onAccent` text on the accent.
+@Test(arguments: [ThemeColors.dark, ThemeColors.light])
+func onAccentIsReadableOnAccent(theme: ThemeColors) {
     #expect(contrastRatio(theme.onAccent, theme.accent) >= 4.5)
+}
+
+/// The apps use the system backgrounds, and the accent is the tint on them.
+@Test func accentIsReadableOnSystemBackgrounds() {
+    for background in [RGB(hex: 0x000000), RGB(hex: 0x1C1C1E)] {
+        #expect(contrastRatio(ThemeColors.dark.accent, background) >= 4.5)
+    }
+    for background in [RGB(hex: 0xFFFFFF), RGB(hex: 0xF2F2F7)] {
+        #expect(contrastRatio(ThemeColors.light.accent, background) >= 4.5)
+    }
+}
+
+/// Active hints on the touch surface use the accent on the canvas.
+@Test(arguments: [ThemeColors.dark, ThemeColors.light])
+func accentIsReadableOnCanvas(theme: ThemeColors) {
+    #expect(contrastRatio(theme.accent, theme.canvas) >= 4.5)
 }
 
 @Test func contrastExtremes() {
