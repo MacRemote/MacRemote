@@ -272,7 +272,16 @@ import os
     }
 
     private func handle(_ message: RemoteMessage, from id: ObjectIdentifier) {
-        if case .hello(let version, let deviceID, let deviceName) = message {
+        if case .hello(let version, let deviceID, let deviceName, let proof) = message {
+            // The proof shows that the iPhone has the pairing key of `deviceID`: the TLS key alone only shows that
+            // it has some paired key.
+            let key = (pendingPairings.records + pairedDevices).first { $0.id == deviceID }?.key
+            guard let key, let secret = channels[id]?.sessionSecret,
+                RemoteService.isValidHelloProof(proof, key: key, sessionSecret: secret)
+            else {
+                channels[id]?.cancel()
+                return
+            }
             // The TLS key already proves that the device is paired. The ID must be a paired ID too.
             if let record = pendingPairings.keep(id: deviceID) {
                 // The first session of a pairing whose confirmation did not arrive.
