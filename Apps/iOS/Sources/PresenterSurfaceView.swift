@@ -25,7 +25,6 @@ struct PresenterSurface: UIViewRepresentable {
 final class PresenterTouchView: UIView {
     var controller: GestureController?
 
-    private var activeTouches = Set<ObjectIdentifier>()
     private var displayLink: CADisplayLink?
 
     override init(frame: CGRect) {
@@ -44,7 +43,6 @@ final class PresenterTouchView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            activeTouches.insert(ObjectIdentifier(touch))
             controller?.began(
                 Self.id(touch), at: touch.location(in: self), radius: touch.majorRadius, time: touch.timestamp)
         }
@@ -59,7 +57,6 @@ final class PresenterTouchView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            activeTouches.remove(ObjectIdentifier(touch))
             controller?.ended(Self.id(touch), at: touch.location(in: self), time: touch.timestamp)
         }
         updateDisplayLink()
@@ -67,7 +64,6 @@ final class PresenterTouchView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            activeTouches.remove(ObjectIdentifier(touch))
             controller?.cancelled(Self.id(touch), time: touch.timestamp)
         }
         updateDisplayLink()
@@ -80,13 +76,12 @@ final class PresenterTouchView: UIView {
     }
 
     func stopTracking() {
-        activeTouches.removeAll()
         stopDisplayLink()
     }
 
-    /// The display link runs only while a finger is down or a scroll coasts, to save battery.
+    /// The display link runs only while the engine follows a finger or a scroll coasts, to save battery.
     private func updateDisplayLink() {
-        if activeTouches.isEmpty, !(controller?.needsTicks ?? false) {
+        if !(controller?.needsTicks ?? false) {
             stopDisplayLink()
         } else if displayLink == nil {
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))

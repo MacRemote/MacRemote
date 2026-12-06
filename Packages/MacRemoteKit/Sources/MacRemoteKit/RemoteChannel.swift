@@ -88,14 +88,10 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
             case .setup, .preparing:
                 onState(.connecting)
             case .waiting(let error):
-                // After the session was ready, a wait means the link is gone. Stale input must not arrive later.
-                if isReady {
-                    fail("The connection was lost: \(error.localizedDescription)", onState: onState)
-                } else if case .tls = error {
-                    // A TLS error before the session is ready does not go away with a retry.
-                    reject(error.localizedDescription, onState: onState)
-                } else {
-                    onState(.connecting)
+                switch Self.state(waitingWith: error, isReady: isReady) {
+                case .rejected(let reason): reject(reason, onState: onState)
+                case .failed(let reason): fail(reason, onState: onState)
+                default: onState(.connecting)
                 }
             case .ready:
                 isReady = true
@@ -103,8 +99,8 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
                 startHeartbeat(heartbeat, onState: onState)
                 onState(.ready)
             case .failed(let error):
-                if !isReady, case .tls = error {
-                    reject(error.localizedDescription, onState: onState)
+                if case .rejected(let reason) = Self.state(waitingWith: error, isReady: isReady) {
+                    reject(reason, onState: onState)
                 } else {
                     fail(error.localizedDescription, onState: onState)
                 }
@@ -196,6 +192,21 @@ public final class FramedChannel<Message: ChannelMessage>: @unchecked Sendable {
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
         let (seconds, attoseconds) = duration.components
         return .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
+    }
+
+    /// The channel state for a connection that waits with `error`.
+    ///
+    /// After the session was ready, a wait means the link is gone: stale input must not arrive later. Before it is
+    /// ready, a TLS error means that the peer refused the key: a retry does not help. A reset ends the attempt
+    /// but is no refusal: it can come before the TLS alert of a refusal, and the Mac also resets the connections in
+    /// its accept queue when it restarts its listener. Other errors (for example no network) wait for a retry.
+    static func state(waitingWith error: NWError, isReady: Bool) -> State {
+        if isReady { return .failed("The connection was lost: \(error.localizedDescription)") }
+        switch error {
+        case .tls: return .rejected(error.localizedDescription)
+        case .posix(.ECONNRESET): return .failed("The Mac closed the connection.")
+        default: return .connecting
+        }
     }
 
     private func reject(_ reason: String, onState: @Sendable (State) -> Void) {

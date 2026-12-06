@@ -34,3 +34,13 @@ import Testing
     let other = policy.rejected(macID: "b")
     #expect(!other)
 }
+
+/// Two refusals must come in a row: another failure between them (for example a reset from a listener restart)
+/// starts the count again.
+@Test func otherFailureBreaksTheRow() {
+    var policy = SessionRejectionPolicy()
+    _ = policy.rejected(macID: "a")
+    policy.failed(macID: "a")
+    let next = policy.rejected(macID: "a")
+    #expect(!next)
+}

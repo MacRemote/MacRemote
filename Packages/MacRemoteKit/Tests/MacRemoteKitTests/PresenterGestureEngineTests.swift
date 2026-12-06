@@ -277,6 +277,18 @@ struct PresenterGestureEngineTests {
         #expect(d.tick(0.35).first == .tool(.laser, locked: false))
     }
 
+    /// A palm or a second finger is not tracked: the surface then needs no display link.
+    @Test func onlyTheFirstFingerIsTracked() {
+        var d = Driver()
+        _ = d.down(200, 300, at: 0, radius: 60.5)
+        #expect(!d.engine.isTracking)
+        _ = d.down(100, 300, at: 0.1, touch: 2)
+        #expect(d.engine.isTracking)
+        _ = d.down(150, 300, at: 0.2, touch: 3)
+        _ = d.up(100, 300, at: 0.25, touch: 2)
+        #expect(!d.engine.isTracking)
+    }
+
     @Test func palmIgnored() {
         var d = Driver()
         #expect(d.down(200, 300, at: 0, radius: 60.5).isEmpty)

@@ -356,7 +356,7 @@ import os
 
     /// Runs a command. Returns the reason when it cannot run.
     private func run(_ command: RemoteCommand) async -> String? {
-        guard AccessibilityAccess.isGranted else { return Self.accessibilityOffReason }
+        if command.needsAccessibility(in: mode), !AccessibilityAccess.isGranted { return Self.accessibilityOffReason }
         switch command {
         case .slide(let direction):
             tracker.refresh()

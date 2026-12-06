@@ -44,7 +44,8 @@ struct SessionView: View {
         }
         .onChange(of: sensitivity) { _, value in controller?.setSensitivity(value) }
         .onChange(of: model.client.isConnected) { _, connected in
-            controller?.connectionChanged(isConnected: connected)
+            let onStandby = if case .inUse = model.client.status { true } else { false }
+            controller?.connectionChanged(isConnected: connected, onStandby: onStandby)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { controller?.becameInactive() }
