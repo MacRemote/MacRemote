@@ -37,6 +37,16 @@ import Testing
         #expect(close(resolved(Color.mr.onAccent, in: .darkAqua), ThemeColors.dark.onAccent))
     }
 
+    /// The marks read the theme of the environment's color scheme, so an offscreen render with a set scheme (the
+    /// icon tool) gets the right colors. These are the same values as the `Color.mr` tokens in that appearance.
+    @Test func markColorsMatchTheTokens() {
+        for (scheme, name) in [(ColorScheme.dark, NSAppearance.Name.darkAqua), (.light, .aqua)] {
+            let theme = ThemeColors.forScheme(scheme)
+            #expect(close(resolved(Color.mr.accent, in: name), theme.accent))
+            #expect(close(resolved(Color.mr.accentQuiet, in: name), theme.accentQuiet))
+        }
+    }
+
     @Test @MainActor func nsAppearanceForPreference() {
         #expect(AppearancePreference.dark.nsAppearance?.name == .darkAqua)
         #expect(AppearancePreference.light.nsAppearance?.name == .aqua)

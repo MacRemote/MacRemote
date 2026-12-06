@@ -10,8 +10,8 @@ public enum MRFont {
 
     private static let isRegistered = Mutex(false)
 
-    /// Registers the bundled font for this process. Call it once at app start, before the first view draws.
-    /// Further calls do nothing.
+    /// Registers the bundled font for this process. ``SwiftUI/Font/mr(_:weight:)`` calls it, so a font made before
+    /// the app's own call is Kode Mono too. Further calls do nothing.
     /// - Returns: `true` if the font is available.
     @discardableResult
     public static func register() -> Bool {
@@ -32,15 +32,13 @@ public enum MRFont {
             return registered
         }
     }
-
-    /// `true` after a successful registration.
-    static var isAvailable: Bool { isRegistered.withLock { $0 } }
 }
 
 extension Font {
-    /// Kode Mono at a size. If the font is not registered, the system monospaced font is used.
+    /// Kode Mono at a size. It registers the font first when necessary. If the font cannot be registered, the
+    /// system monospaced font is used.
     public static func mr(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        if MRFont.isAvailable {
+        if MRFont.register() {
             return .custom(MRFont.familyName, size: size).weight(weight)
         }
         return .system(size: size, weight: weight, design: .monospaced)

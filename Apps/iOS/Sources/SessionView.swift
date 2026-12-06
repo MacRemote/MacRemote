@@ -33,7 +33,8 @@ struct SessionView: View {
         .background(Color(.systemBackground).ignoresSafeArea())
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .onAppear {
-            let controller = GestureController(client: model.client, mode: model.mode)
+            let controller = GestureController(
+                client: model.client, mode: { [model] in model.mode }, modeChanged: { [model] in model.setMode($0) })
             controller.onSlide = { [model] in model.slideSent() }
             controller.start(sensitivity: sensitivity)
             self.controller = controller
@@ -150,8 +151,7 @@ struct SessionView: View {
 
     /// The controller changes its engine first, so that a drag releases its button before the Mac changes mode.
     private func switchMode(to mode: RemoteMode) {
-        controller?.setMode(mode)
-        model.setMode(mode)
+        if let controller { controller.setMode(mode) } else { model.setMode(mode) }
     }
 
     private var surface: some View {
@@ -161,7 +161,7 @@ struct SessionView: View {
             // Inset more than the corner radius needs, so the ticks clear the rounded corners.
             CornerTicks(inset: 14)
             if let controller {
-                PresenterSurface(controller: controller)
+                TouchSurface(controller: controller)
             }
             hintLayer
                 .allowsHitTesting(false)
@@ -200,7 +200,11 @@ struct SessionView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.mr.accent)
             } else if model.mode == .airMouse {
-                if controller?.rightClickArmed == true {
+                if let activity = controller?.airActivity {
+                    Text(activity == .moving ? "Moving · lift to stop" : "Dragging · lift to drop")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.mr.accent)
+                } else if controller?.rightClickArmed == true {
                     Text("Tap to right-click").font(.subheadline.weight(.medium)).foregroundStyle(Color.mr.accent)
                 } else {
                     Text("Hold to move · tap to click").font(.subheadline).foregroundStyle(.secondary)
