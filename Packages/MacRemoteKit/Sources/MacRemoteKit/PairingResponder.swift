@@ -9,12 +9,15 @@ public struct PairingResponder: Sendable {
         case send(PairingMessage)
         /// Show the request and the code, and wait for the user's decision. Then call ``decide(allow:)``.
         case awaitingDecision(deviceName: String, code: Int)
+        /// The iPhone confirmed that it stored the key. Store the result.
+        case paired(PairingResult)
     }
 
     private enum State: Sendable {
         case idle
         case challenged(deviceID: String, deviceName: String, commitment: Data)
         case awaitingDecision(deviceID: String, deviceName: String, key: SymmetricKey, transcript: Data, code: Int)
+        case awaitingConfirmation(result: PairingResult, transcript: Data)
         case finished
     }
 
@@ -35,6 +38,13 @@ public struct PairingResponder: Sendable {
         self.macName = macName
         self.privateKey = privateKey
         self.nonce = nonce
+    }
+
+    /// The pairing that the user allowed, while the Mac waits for the iPhone's confirmation. The Mac accepts its key
+    /// already (``PendingPairings``).
+    public var allowedResult: PairingResult? {
+        if case .awaitingConfirmation(let result, _) = state { return result }
+        return nil
     }
 
     /// Handles a message from the iPhone.
@@ -67,6 +77,12 @@ public struct PairingResponder: Sendable {
                 key: PairingCrypto.pairingKey(shared: shared, transcript: transcript), transcript: transcript,
                 code: code)
             return .awaitingDecision(deviceName: deviceName, code: code)
+        case (.awaitingConfirmation(let result, let transcript), .confirmed(let proof)):
+            state = .finished
+            guard proof == PairingCrypto.deviceConfirmation(key: result.key, transcript: transcript) else {
+                throw .badConfirmation
+            }
+            return .paired(result)
         default:
             state = .finished
             throw .unexpectedMessage
@@ -87,17 +103,20 @@ public struct PairingResponder: Sendable {
         return short.isEmpty ? "iPhone" : short
     }
 
-    /// Applies the user's decision. Returns the reply for the iPhone, and the result when the user allowed it.
-    public mutating func decide(allow: Bool) throws(PairingError) -> (PairingMessage, PairingResult?) {
+    /// Applies the user's decision and returns the reply for the iPhone. After an allow, the Mac waits for the
+    /// iPhone's confirmation (``Step/paired(_:)``) before it stores the pairing.
+    public mutating func decide(allow: Bool) throws(PairingError) -> PairingMessage {
         guard case .awaitingDecision(let deviceID, let deviceName, let key, let transcript, let code) = state else {
             state = .finished
             throw .unexpectedMessage
         }
-        state = .finished
-        guard allow else { return (.denied, nil) }
-        return (
-            .accepted(confirmation: PairingCrypto.confirmation(key: key, transcript: transcript)),
-            PairingResult(peerID: deviceID, peerName: deviceName, key: key, code: code)
-        )
+        guard allow else {
+            state = .finished
+            return .denied
+        }
+        state = .awaitingConfirmation(
+            result: PairingResult(peerID: deviceID, peerName: deviceName, key: key, code: code),
+            transcript: transcript)
+        return .accepted(confirmation: PairingCrypto.confirmation(key: key, transcript: transcript))
     }
 }

@@ -47,12 +47,15 @@ private func runUntilDecision(
     #expect(iPhoneCode == macCode)
     #expect(name == "Tom's iPhone")
 
-    let (reply, macResult) = try responder.decide(allow: true)
-    guard case .paired(let iPhoneResult) = try initiator.receive(reply) else {
+    let reply = try responder.decide(allow: true)
+    guard case .paired(let iPhoneResult, let confirm) = try initiator.receive(reply) else {
         Issue.record("The iPhone must finish the pairing")
         return
     }
-    let mac = try #require(macResult)
+    guard case .paired(let mac) = try responder.receive(confirm) else {
+        Issue.record("The Mac must finish the pairing after the iPhone's confirmation")
+        return
+    }
     #expect(keyBytes(mac.key) == keyBytes(iPhoneResult.key))
     #expect(keyBytes(mac.key).count == 32)
     #expect(mac.peerID == "6B29FC40-CA47-1067-B31D-00DD010662DA" && mac.peerName == "Tom's iPhone")
@@ -121,9 +124,8 @@ private func runUntilDecision(
     var initiator = makeInitiator()
     var responder = makeResponder()
     _ = try runUntilDecision(&initiator, &responder)
-    let (reply, result) = try responder.decide(allow: false)
+    let reply = try responder.decide(allow: false)
     #expect(reply == .denied)
-    #expect(result == nil)
     #expect(throws: PairingError.denied) { try initiator.receive(reply) }
 }
 
@@ -180,4 +182,55 @@ private func runUntilDecision(
     #expect(!name.contains("\n") && !name.contains("\r"))
     #expect(name.count <= PairingResponder.maxDeviceNameLength)
     #expect(name.hasPrefix("Evil MacBook"))
+}
+
+/// The Mac keeps the pairing only after the iPhone confirms that it has the key. Before, a lost `accepted` (or a
+/// failed save on the iPhone) left a record on the Mac that no iPhone could use.
+@Test func macNeedsTheIPhoneConfirmation() throws {
+    var initiator = makeInitiator()
+    var responder = makeResponder()
+    _ = try runUntilDecision(&initiator, &responder)
+    _ = try responder.decide(allow: true)
+    #expect(throws: PairingError.badConfirmation) {
+        try responder.receive(.confirmed(proof: Data(repeating: 7, count: 32)))
+    }
+}
+
+@Test func confirmationBeforeTheDecisionFails() throws {
+    var initiator = makeInitiator()
+    var responder = makeResponder()
+    _ = try runUntilDecision(&initiator, &responder)
+    #expect(throws: PairingError.unexpectedMessage) {
+        try responder.receive(.confirmed(proof: Data(repeating: 7, count: 32)))
+    }
+}
+
+/// A Mac that pairs with another iPhone says so: the iPhone shows "busy", not "did not allow".
+@Test func busyMacIsReported() throws {
+    var initiator = makeInitiator()
+    _ = initiator.start()
+    #expect(throws: PairingError.busy) { try initiator.receive(.busy) }
+}
+
+/// The iPhone waits one step time for each Mac message, and longer while the user decides on the Mac.
+@Test func initiatorTimeoutFollowsTheStep() throws {
+    var initiator = makeInitiator()
+    var responder = makeResponder()
+    #expect(initiator.timeout == PairingTimeout.step)
+    guard case .send(let challenge) = try responder.receive(initiator.start()) else {
+        throw PairingError.unexpectedMessage
+    }
+    #expect(initiator.timeout == PairingTimeout.step)
+    _ = try initiator.receive(challenge)
+    #expect(initiator.timeout == PairingTimeout.decision + PairingTimeout.step)
+}
+
+/// After Allow, the Mac gets the result at once, so that it can accept the key before the confirmation.
+@Test func allowedResultWaitsForTheConfirmation() throws {
+    var initiator = makeInitiator()
+    var responder = makeResponder()
+    _ = try runUntilDecision(&initiator, &responder)
+    #expect(responder.allowedResult == nil)
+    _ = try responder.decide(allow: true)
+    #expect(responder.allowedResult?.peerID == "6B29FC40-CA47-1067-B31D-00DD010662DA")
 }

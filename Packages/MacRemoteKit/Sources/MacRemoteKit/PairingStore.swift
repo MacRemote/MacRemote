@@ -40,8 +40,8 @@ public protocol PairingStore: Sendable {
     /// All records, oldest first. Throws when the store cannot read a record, so that the caller does not
     /// mistake a read failure for "no paired devices".
     func loadAll() throws(PairingStoreError) -> [PairingRecord]
-    /// Adds a record, or replaces the record with the same ID.
-    func save(_ record: PairingRecord)
+    /// Adds a record, or replaces the record with the same ID. Throws when the store cannot keep the record.
+    func save(_ record: PairingRecord) throws(PairingStoreError)
     func remove(id: String)
 }
 
@@ -69,7 +69,7 @@ public final class MemoryPairingStore: PairingStore {
         records.withLock { $0.values.sorted { $0.pairedAt < $1.pairedAt } }
     }
 
-    public func save(_ record: PairingRecord) {
+    public func save(_ record: PairingRecord) throws(PairingStoreError) {
         records.withLock { $0[record.id] = record }
     }
 
@@ -128,14 +128,21 @@ public final class KeychainPairingStore: PairingStore {
         return record
     }
 
-    public func save(_ record: PairingRecord) {
-        remove(id: record.id)
-        guard let data = try? JSONEncoder().encode(record) else { return }
+    /// Replaces the item of the record in place, or adds it. A failed save keeps the old record.
+    public func save(_ record: PairingRecord) throws(PairingStoreError) {
+        guard let data = try? JSONEncoder().encode(record) else { throw PairingStoreError(status: errSecParam) }
         var query = baseQuery
         query[kSecAttrAccount as String] = record.id
-        query[kSecValueData as String] = data
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            query.merge(attributes) { _, new in new }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw PairingStoreError(status: status) }
     }
 
     public func remove(id: String) {

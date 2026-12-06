@@ -63,6 +63,12 @@ struct PairingWindow: View {
                 Button("Allow") { service.decide(allow: true) }
                     .buttonStyle(.glassProminent)
             }
+        case .confirming(let deviceName):
+            Text("Pairing Request").font(.title3.bold())
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Finishing the pairing with \(deviceName)…").font(.callout).foregroundStyle(.secondary)
+            }
         case .paired(let deviceName):
             Text("Paired").font(.title3.bold())
             Text("\(deviceName) can now control this Mac.")

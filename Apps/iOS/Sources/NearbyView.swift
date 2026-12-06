@@ -32,7 +32,11 @@ struct NearbyView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if let status = statusText {
-                            Text(status)
+                            HStack {
+                                Text(status)
+                                Spacer()
+                                Button("Cancel") { model.disconnect() }.font(.footnote.weight(.semibold))
+                            }
                         }
                         if let notice = model.notice {
                             Text(notice).foregroundStyle(.red)
@@ -54,8 +58,10 @@ struct NearbyView: View {
         }
     }
 
+    /// The session attempt in progress, also between retries. The session screen replaces this screen when the
+    /// session opens.
     private var statusText: String? {
-        guard model.client.status == .connecting, let id = model.targetMacID else { return nil }
+        guard let id = model.targetMacID else { return nil }
         let name = model.paired.first { $0.id == id }?.name ?? "the Mac"
         return "Connecting to \(name)…"
     }

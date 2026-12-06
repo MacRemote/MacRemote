@@ -38,10 +38,9 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
                     case .send(let reply):
                         channel.send(reply)
                     case .awaitingDecision:
-                        if let (reply, result) = try? responder.decide(allow: true) {
-                            macResult.withLock { $0 = result }
-                            channel.send(reply)
-                        }
+                        if let reply = try? responder.decide(allow: true) { channel.send(reply) }
+                    case .paired(let result):
+                        macResult.withLock { $0 = result }
                     case nil:
                         break
                     }
@@ -70,7 +69,9 @@ private func waitFor(_ condition: @Sendable () -> Bool) async -> Bool {
             initiator.withLock { initiator in
                 switch try? initiator.receive(message) {
                 case .send(let reply, _): phoneChannel.send(reply)
-                case .paired(let result): phoneResult.withLock { $0 = result }
+                case .paired(let result, let confirm):
+                    phoneResult.withLock { $0 = result }
+                    phoneChannel.send(confirm)
                 case nil: break
                 }
             }

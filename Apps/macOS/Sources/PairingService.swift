@@ -12,16 +12,21 @@ import Observation
         case waiting(note: String?)
         /// An iPhone asks to pair. The user must compare the code and decide.
         case request(deviceName: String, code: String)
+        /// The user allowed the pairing. The Mac waits for the iPhone to confirm that it stored the key.
+        case confirming(deviceName: String)
         /// The pairing is complete.
         case paired(deviceName: String)
     }
 
-    private static let stepTimeout: Duration = .seconds(10)
-    private static let decisionTimeout: Duration = .seconds(60)
-
     private(set) var state = State.idle
-    /// Called on the main actor after the user allowed a pairing.
-    var onPaired: ((PairingRecord) -> Void)?
+    /// Called on the main actor after the user allowed a pairing and the iPhone confirmed it. Returns `false` when
+    /// the Mac cannot store the pairing.
+    var onPaired: ((PairingRecord) -> Bool)?
+    /// Called on the main actor after the user allowed a pairing, before the iPhone confirms it.
+    var onAllowed: ((PairingRecord) -> Void)?
+    /// Called on the main actor with the device ID when the iPhone sent a wrong confirmation: the Mac must not
+    /// accept the allowed key any longer.
+    var onRefused: ((String) -> Void)?
 
     private let macID: String
     private let macName: String
@@ -74,13 +79,15 @@ import Observation
     func decide(allow: Bool) {
         guard case .request(let deviceName, _) = state, var responder else { return }
         do {
-            let (reply, result) = try responder.decide(allow: allow)
+            let reply = try responder.decide(allow: allow)
             self.responder = responder
-            sendFinal(reply)
-            if let result {
-                onPaired?(PairingRecord(result))
-                state = .paired(deviceName: deviceName)
+            if allow {
+                if let result = responder.allowedResult { onAllowed?(PairingRecord(result)) }
+                channel?.send(reply)
+                state = .confirming(deviceName: deviceName)
+                startTimeout(PairingTimeout.step)
             } else {
+                sendFinal(reply)
                 state = .waiting(note: "You did not allow \(deviceName).")
             }
         } catch {
@@ -97,7 +104,7 @@ import Observation
         guard channel == nil, case .waiting = state else {
             // One pairing at a time.
             incoming.start(heartbeat: nil, onState: { _ in }, onMessage: { _ in })
-            incoming.send(.denied)
+            incoming.send(.busy)
             Task {
                 try? await Task.sleep(for: .seconds(1))
                 incoming.cancel()
@@ -112,7 +119,14 @@ import Observation
                 Self.onMain {
                     guard let self, let incoming, incoming === self.channel else { return }
                     switch state {
-                    case .failed, .rejected, .cancelled: self.fail("The iPhone closed the connection.")
+                    case .failed, .rejected, .cancelled:
+                        if case .confirming = self.state {
+                            self.fail(
+                                "The iPhone did not confirm. If it connects in the next minute, the pairing is complete."
+                            )
+                        } else {
+                            self.fail("The iPhone closed the connection.")
+                        }
                     case .connecting, .ready: break
                     }
                 }
@@ -123,7 +137,7 @@ import Observation
                     self.handle(message)
                 }
             })
-        startTimeout(Self.stepTimeout)
+        startTimeout(PairingTimeout.step)
     }
 
     private func handle(_ message: PairingMessage) {
@@ -134,12 +148,23 @@ import Observation
             switch step {
             case .send(let reply):
                 channel?.send(reply)
-                startTimeout(Self.stepTimeout)
+                startTimeout(PairingTimeout.step)
             case .awaitingDecision(let deviceName, let code):
                 state = .request(deviceName: deviceName, code: PairingCrypto.formatCode(code))
-                startTimeout(Self.decisionTimeout)
+                startTimeout(PairingTimeout.decision)
+            case .paired(let result):
+                endPairing()
+                if onPaired?(PairingRecord(result)) == true {
+                    state = .paired(deviceName: result.peerName)
+                } else {
+                    state = .waiting(note: "The Mac cannot save the pairing. Try again on the iPhone.")
+                }
             }
         } catch {
+            // A wrong confirmation: the allowed key must not open a session later.
+            if case .confirming = state, let result = responder.allowedResult {
+                onRefused?(PairingRecord(result).id)
+            }
             fail("The pairing failed. Try again on the iPhone.")
         }
     }
@@ -158,6 +183,10 @@ import Observation
             // The user did not decide in time: refuse, and wait for a new request.
             sendFinal(.denied)
             state = .waiting(note: "The pairing timed out.")
+        } else if case .confirming = state {
+            // The iPhone can have stored the key and lost only its confirmation: its first session in the next
+            // minute completes the pairing (PendingPairings).
+            fail("The iPhone did not confirm. If it connects in the next minute, the pairing is complete.")
         } else {
             fail("The pairing timed out.")
         }

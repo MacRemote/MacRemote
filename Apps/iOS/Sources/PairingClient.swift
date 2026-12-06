@@ -15,11 +15,10 @@ import Observation
         case failed(String)
     }
 
-    private static let timeout: Duration = .seconds(90)
-
     private(set) var state = State.idle
-    /// Called after a successful pairing, before the state changes to `paired`.
-    @ObservationIgnored var onPaired: ((PairingRecord) -> Void)?
+    /// Called after a successful pairing, before the state changes to `paired`. Returns `false` when the iPhone
+    /// cannot store the pairing: then the iPhone does not confirm it, and the Mac does not keep it either.
+    @ObservationIgnored var onPaired: ((PairingRecord) -> Bool)?
 
     private var channel: FramedChannel<PairingMessage>?
     private var initiator: PairingInitiator?
@@ -57,8 +56,14 @@ import Observation
                     self.handle(message)
                 }
             })
+        startTimeout(initiator.timeout)
+    }
+
+    /// Waits `duration` for the next message from the Mac.
+    private func startTimeout(_ duration: Duration) {
+        timeoutTask?.cancel()
         timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.timeout)
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.fail("The pairing timed out. Try again.")
         }
@@ -82,15 +87,20 @@ import Observation
             case .send(let reply, let code):
                 channel?.send(reply)
                 state = .showingCode(PairingCrypto.formatCode(code))
-            case .paired(let result):
+                startTimeout(initiator.timeout)
+            case .paired(let result, let confirm):
                 // Store the key only now, after the Mac's confirmation passed the check.
-                let record = PairingRecord(result)
-                finish()
-                onPaired?(record)
+                guard onPaired?(PairingRecord(result)) == true else {
+                    fail("The iPhone cannot save the pairing. Try again.")
+                    return
+                }
+                sendFinal(confirm)
                 state = .paired(macName: result.peerName)
             }
         } catch .denied {
             fail("The Mac did not allow the pairing.")
+        } catch .busy {
+            fail("The Mac is pairing with another iPhone. Try again in a moment.")
         } catch {
             fail("The pairing failed. Try again.")
         }
@@ -99,6 +109,24 @@ import Observation
     private func fail(_ reason: String) {
         finish()
         state = .failed(reason)
+    }
+
+    /// Sends a last message, then closes the connection after a short time, so the message can leave.
+    private func sendFinal(_ message: PairingMessage) {
+        guard let channel else { return }
+        channel.send(message)
+        finishWithoutClose()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            channel.cancel()
+        }
+    }
+
+    private func finishWithoutClose() {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        channel = nil
+        initiator = nil
     }
 
     private func finish() {

@@ -11,8 +11,8 @@ public enum RemoteMessage: ChannelMessage {
     case welcome(macName: String)
     /// Mac to iPhone: another iPhone controls the Mac. This iPhone waits on standby.
     case inUse(byDeviceName: String)
-    /// Mac to iPhone: the Mac gave control to another iPhone. This iPhone waits on standby.
-    case released
+    /// Mac to iPhone: the Mac gave control to the iPhone with this name. This iPhone waits on standby.
+    case released(toDeviceName: String)
     /// iPhone to Mac: the control mode of the session. A new session starts in presenter mode.
     case mode(RemoteMode)
     /// Mac to iPhone, right after ``welcome(macName:)``: where and how to send motion packets. The iPhone sends
